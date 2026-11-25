@@ -482,6 +482,21 @@ class WirelessReceiverSessionTest {
 
     /** 平台建的是直连组：连接串用直连格式（没有加入标记 1、没有信道号段），事件里的信道号为 null。 */
     @Test
+    fun sharedLanAdvertisesExistingPhoneAndReceiverAddresses() {
+        val d = Driver()
+        d.toAuthenticated()
+        d.networkReady(WifiNetwork("192.168.8.37", "Test-LAN", "0a:1b:2c:3d:4e:5f", "test-key-123", 2437, existingPhoneIp = "192.168.8.91"))
+        d.btData(WirelessChannel.BLUETOOTH_CONTROL, "nego")
+        d.btData(WirelessChannel.BLUETOOTH_CONTROL, "confirm")
+        d.listening(SessionChannel.CONTROL, 40100)
+        d.btData(WirelessChannel.BLUETOOTH_CONTROL, "mac")
+        val info = d.layers.bluetooth.lastInfo!!
+        assertEquals("192.168.8.91", info.phoneIp)
+        assertEquals("192.168.8.37", info.carIp)
+        assertEquals(40100, info.port)
+    }
+
+    @Test
     fun directGroupUsesTheDirectFormat() {
         val d = Driver()
         d.toAuthenticated()

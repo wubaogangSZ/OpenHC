@@ -36,15 +36,23 @@ class WirelessPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_CAR_HOTSPOT, false)
         set(value) = prefs.edit { putBoolean(KEY_CAR_HOTSPOT, value) }
 
+    var sharedLan: Boolean
+        get() = prefs.getBoolean("shared_lan", false)
+        set(value) = prefs.edit { putBoolean("shared_lan", value) }
+
+    var lanPhoneIp: String
+        get() = prefs.getString("lan_phone_ipv4", "").orEmpty()
+        set(value) = prefs.edit { putString("lan_phone_ipv4", value) }
+
     /** 车机自带热点的名称（车主填的，原样）。 */
     var carHotspotName: String
-        get() = prefs.getString(KEY_CAR_HOTSPOT_NAME, null).orEmpty()
-        set(value) = prefs.edit { putString(KEY_CAR_HOTSPOT_NAME, value) }
+        get() = prefs.getString(if (sharedLan) "lan_ssid" else KEY_CAR_HOTSPOT_NAME, null).orEmpty()
+        set(value) = prefs.edit { putString(if (sharedLan) "lan_ssid" else KEY_CAR_HOTSPOT_NAME, value) }
 
     /** 车机自带热点的密码（车主填的，原样；不写日志）。 */
     var carHotspotPassword: String
-        get() = prefs.getString(KEY_CAR_HOTSPOT_PASSWORD, null).orEmpty()
-        set(value) = prefs.edit { putString(KEY_CAR_HOTSPOT_PASSWORD, value) }
+        get() = prefs.getString(if (sharedLan) "lan_psk" else KEY_CAR_HOTSPOT_PASSWORD, null).orEmpty()
+        set(value) = prefs.edit { putString(if (sharedLan) "lan_psk" else KEY_CAR_HOTSPOT_PASSWORD, value) }
 
     /** 车机自带热点开在 5 GHz（默认）还是 2.4 GHz：报给手机的频率按它推测。 */
     var carHotspotFiveGhz: Boolean
@@ -53,11 +61,11 @@ class WirelessPreferences(context: Context) {
 
     /** 下一次无线连接用的车机自带热点；没选这种方式、或名称密码没填时为 null。 */
     fun carHotspotSettings(): CarHotspotSettings? {
-        if (!carHotspot) return null
+        if (!carHotspot && !sharedLan) return null
         val name = carHotspotName
         val password = carHotspotPassword
         if (name.isEmpty() || password.isEmpty()) return null
-        return CarHotspotSettings(name, password, if (carHotspotFiveGhz) WifiBand.GHZ_5 else WifiBand.GHZ_2)
+        return CarHotspotSettings(name, password, if (carHotspotFiveGhz) WifiBand.GHZ_5 else WifiBand.GHZ_2, if (sharedLan) lanPhoneIp else null)
     }
 
     /** 用无线连成功过（投屏开始过）的手机的蓝牙地址（大写），最近连成功的在最后。「自动连接手机」只拨这些手机。 */

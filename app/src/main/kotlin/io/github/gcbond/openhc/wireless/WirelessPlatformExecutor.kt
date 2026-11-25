@@ -256,7 +256,7 @@ internal class WirelessPlatformExecutor(
                 readyHotspot = hotspot
                 results.onWifiNetworkReady(
                     id,
-                    WifiNetwork(hotspot.localIp, hotspot.networkName, hotspot.bssid, hotspot.passphrase, hotspot.frequencyMhz),
+                    WifiNetwork(hotspot.localIp, hotspot.networkName, hotspot.bssid, hotspot.passphrase, hotspot.frequencyMhz, existingPhoneIp = hotspot.existingPhoneIp),
                 )
             }
 

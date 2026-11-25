@@ -114,6 +114,7 @@ class WifiNetwork(
     val frequencyMhz: Int,
     /** 热点还是直连组，决定连接串的格式。 */
     val mode: WifiMode = WifiMode.HOTSPOT,
+    val existingPhoneIp: String? = null,
 ) {
     override fun toString() = "WifiNetwork(${if (mode == WifiMode.DIRECT) "直连组" else "热点"} $localIp, $frequencyMhz MHz，网络名与密码不显示)"
 }

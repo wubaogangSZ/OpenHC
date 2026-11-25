@@ -24,6 +24,7 @@ class LocalHotspot(
     val bssidSource: HotspotMacSource,
     val frequencySource: HotspotFrequencySource,
     val security: HotspotSecurity,
+    val existingPhoneIp: String? = null,
 ) {
     override fun toString() =
         "LocalHotspot($localIp，$frequencyMhz MHz，网卡 $interfaceName，BSSID ${MacText.mask(bssid)}，" +

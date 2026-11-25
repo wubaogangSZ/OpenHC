@@ -535,6 +535,9 @@ class WirelessController(
         }
 
         val carHotspot = wirelessPrefs.carHotspotSettings()
+        if (wirelessPrefs.sharedLan && carHotspot == null) {
+            return blocked(kind, WirelessNotice.StartFailed("请先保存局域网的 Wi-Fi 名称、密码及手机 IPv4"), AutoHold.START_FAILED)
+        }
         if (wirelessPrefs.carHotspot && carHotspot == null) {
             return blocked(kind, WirelessNotice.StartFailed(CAR_HOTSPOT_MISSING), AutoHold.START_FAILED)
         }
@@ -954,7 +957,7 @@ class WirelessController(
                 val car = carHotspot
                 if (car != null) {
                     // 车机自带热点是车主开的：不开本地热点，也不排「恢复车机 WiFi」。
-                    CarHotspot(app, car, events) { Log.i(TAG, "[$id] 车机热点：$it") }
+                    CarHotspot(app, car, events) { DiagnosticLog.log(TAG, "[$id] $it") }
                 } else {
                     // 收尾已经开始（停止之前排着的认证通过才走到这里）：别把收尾马上要排的复查取消掉。
                     if (!tearingDown) wifiRestore.onHotspotRequested()

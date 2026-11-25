@@ -7,7 +7,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 
 /** 车主在设置里填的车机自带热点：名称、密码、频段。toString 不含名称和密码。 */
-class CarHotspotSettings(val networkName: String, val passphrase: String, val band: WifiBand) {
+class CarHotspotSettings(val networkName: String, val passphrase: String, val band: WifiBand, val lanPhoneIp: String? = null) {
     override fun toString() = "CarHotspotSettings(${band.label}，网络名与密码不显示)"
 }
 
@@ -54,12 +54,23 @@ class CarHotspot(
         handler.post {
             stopped = true
             handler.removeCallbacksAndMessages(null)
-            thread.quitSafely()
+            thread.quit()
         }
     }
 
     private fun find() {
         if (stopped || ready != null) return
+        if (settings.lanPhoneIp != null) {
+            val network = try { readLan() } catch (e: RuntimeException) {
+                events.onFailed("局域网：${e.message ?: e.javaClass.simpleName}")
+                return
+            }
+            ready = network
+            log("局域网就绪：车机 ${network.localIp}，手机 ${network.existingPhoneIp}，${network.frequencyMhz} MHz（${network.frequencySource.label}）")
+            events.onReady(network)
+            handler.postDelayed(watch, WATCH_MS)
+            return
+        }
         val picked = LocalHotspotRules.pickInterface(emptyMap(), InterfaceAddresses.ipv4Snapshot(), stationIpv4())
         if (picked == null) {
             if (now() < deadline) {
@@ -94,12 +105,29 @@ class CarHotspot(
         val current = ready ?: return
         if (stopped) return
         val addresses = InterfaceAddresses.ipv4Snapshot()[current.interfaceName].orEmpty()
-        if (current.localIp !in addresses) {
+        if (current.localIp !in addresses || (settings.lanPhoneIp != null && runCatching { readLan().bssid }.getOrNull() != current.bssid)) {
             stopped = true
             events.onLost("车机自带热点关了（网卡 ${current.interfaceName} 上没有地址了）")
             return
         }
         handler.postDelayed(watch, WATCH_MS)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readLan(): LocalHotspot {
+        val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val info = wifi?.connectionInfo ?: error("请先连接第三方 Wi-Fi")
+        val ip = stationIpv4() ?: error("Wi-Fi 未获得 IPv4")
+        require(ip != settings.lanPhoneIp) { "请填写手机 IP，而不是车机 IP" }
+        require(io.github.gcbond.openhc.core.common.codec.Ipv4Text.isCanonical(settings.lanPhoneIp.orEmpty())) { "请填写手机 Wi-Fi 详情中的 IPv4" }
+        val iface = InterfaceAddresses.ipv4Snapshot().entries.firstOrNull { ip in it.value }?.key ?: error("未找到车机 Wi-Fi 接口")
+        val name = LocalHotspotRules.networkName(info.ssid) ?: error("无法读取当前 SSID，请检查 Wi-Fi 权限和定位设置")
+        require(name == settings.networkName) { "当前 Wi-Fi 与保存的网络名称不一致" }
+        val bssid = info.bssid ?: error("无法读取路由器 BSSID")
+        require(bssid != "02:00:00:00:00:00" && bssid != "00:00:00:00:00:00") { "系统隐藏了路由器 BSSID" }
+        val mhz = if (android.os.Build.VERSION.SDK_INT >= 21) info.frequency else runCatching { wifi.scanResults.firstOrNull { it.BSSID.equals(bssid,true) }?.frequency }.getOrNull() ?: 0
+        val (freq, source) = LocalHotspotRules.estimateFrequency(HotspotBandHint(settings.band,0), mhz)
+        return LocalHotspot(ip,name,bssid,settings.passphrase,freq,iface,HotspotMacSource.REPORTED,source,HotspotSecurity.OK,settings.lanPhoneIp)
     }
 
     /** 车机作为终端连着别的 WiFi 时的 IPv4：选热点网卡时排除它。 */

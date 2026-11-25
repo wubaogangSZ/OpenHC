@@ -40,7 +40,7 @@ android {
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "io.github.gcbond.openhc"
+        applicationId = "io.github.gcbond.openhc.lan"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         // 这个分支是上游 0.2.7 的全套协议/音频能力 + 安卓 4.1～7.x 车机适配（minSdk 16）。
@@ -50,7 +50,7 @@ android {
         // 号段分开才能互相覆盖安装、不用先卸载。4 开头 = 安卓 4 分支，后面跟「主版本 × 100 + 次版本 × 10 + 补丁」，
         // 所以 0.2.7 是 40207。主线继续在 3xx 段递增，两条线互不干扰。
         versionCode = 40207
-        versionName = "0.2.7-android4"
+        versionName = "0.2.7-android4-lan"
         // 方法数超过 64K，安卓 4.x 要用 MultiDex 分包（5.0 起系统自带）。
         multiDexEnabled = true
     }

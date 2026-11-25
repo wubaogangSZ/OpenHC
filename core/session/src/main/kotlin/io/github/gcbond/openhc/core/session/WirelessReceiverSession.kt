@@ -742,7 +742,7 @@ class WirelessReceiverSession internal constructor(
 
     private fun connectionInfo(net: WifiNetwork, port: Int) = WifiConnectionInfo(
         mode = net.mode,
-        phoneIp = WifiConnectionInfo.pickPhoneAddress(net.localIp),
+        phoneIp = net.existingPhoneIp ?: WifiConnectionInfo.pickPhoneAddress(net.localIp),
         ssid = net.ssid,
         bssid = net.bssid,
         passphrase = net.passphrase,

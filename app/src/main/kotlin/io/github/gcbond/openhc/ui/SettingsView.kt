@@ -359,7 +359,12 @@ internal class SettingsView(context: Context) : ScrollView(context) {
                 rebuild()
             }
         }
-        inner.addView(
+        val lan = wirelessPrefs.sharedLan
+        inner.addView(switchRow(context, "共用第三方 Wi-Fi（局域网实验）", "两端先连接同一受信任的 WPA2 网络；配对后将网络信息发送给手机。", lan) {
+            wirelessPrefs.sharedLan = it
+            rebuild()
+        })
+        if (!lan) inner.addView(
             settingsRow(
                 context,
                 context.getString(R.string.settings_car_hotspot),
@@ -368,7 +373,7 @@ internal class SettingsView(context: Context) : ScrollView(context) {
             ),
         )
 
-        if (enabled) {
+        if (enabled || lan) {
             val nameInput = EditText(context).apply {
                 hint = context.getString(R.string.settings_car_hotspot_name)
                 setText(wirelessPrefs.carHotspotName)
@@ -393,13 +398,27 @@ internal class SettingsView(context: Context) : ScrollView(context) {
             })
 
             val saveRow = context.row()
+            val phoneIp = EditText(context).apply {
+                hint = "手机在此 Wi-Fi 的 IPv4（不是路由器地址）"
+                setSingleLine(true)
+                setText(wirelessPrefs.lanPhoneIp)
+            }
+            if (lan) {
+                inner.addView(phoneIp)
+                inner.addView(actionButton(context, "测试局域网互通") { LanReachability.show(context) })
+            }
             saveRow.addView(actionButton(context, context.getString(R.string.settings_car_hotspot_save)) {
                 val name = nameInput.text.toString().trim()
                 val password = passwordInput.text.toString()
-                if (name.isEmpty() || password.isEmpty()) {
+                if (lan && !io.github.gcbond.openhc.core.common.codec.Ipv4Text.isCanonical(phoneIp.text.toString().trim())) {
+                    phoneIp.error = "请输入手机当前的 IPv4 地址"
+                } else if (lan && !(password.length in 8..63 && password.all { it.code in 32..126 } || password.length == 64 && password.all { it in "0123456789abcdefABCDEF" })) {
+                    passwordInput.error = "需使用有效的 WPA2 个人网络密码"
+                } else if (name.isEmpty() || password.isEmpty()) {
                     Toast.makeText(context, R.string.settings_car_hotspot_save, Toast.LENGTH_SHORT).show()
                 } else {
                     wirelessPrefs.carHotspotName = name
+                    if (lan) wirelessPrefs.lanPhoneIp = phoneIp.text.toString().trim()
                     wirelessPrefs.carHotspotPassword = password
                     Toast.makeText(context, R.string.settings_car_hotspot_saved, Toast.LENGTH_SHORT).show()
                     rebuild()
