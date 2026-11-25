@@ -38,6 +38,7 @@ class CarHotspot(
     private var stopped = false
     private var deadline = 0L
     private var ready: LocalHotspot? = null
+    private var lostSamples = 0
     private val find = Runnable { find() }
     private val watch = Runnable { watch() }
 
@@ -105,9 +106,14 @@ class CarHotspot(
         val current = ready ?: return
         if (stopped) return
         val addresses = InterfaceAddresses.ipv4Snapshot()[current.interfaceName].orEmpty()
-        if (current.localIp !in addresses || (settings.lanPhoneIp != null && runCatching { readLan().bssid }.getOrNull() != current.bssid)) {
+        val lost = if (settings.lanPhoneIp != null) {
+            // Roaming to another AP or briefly losing SSID/BSSID visibility does not break a TCP session.
+            lostSamples = if (current.localIp !in addresses && stationIpv4() != current.localIp) lostSamples + 1 else 0
+            lostSamples >= 3
+        } else current.localIp !in addresses
+        if (lost) {
             stopped = true
-            events.onLost("车机自带热点关了（网卡 ${current.interfaceName} 上没有地址了）")
+            events.onLost("${if (settings.lanPhoneIp != null) "局域网连接已变化" else "车机自带热点关了"}（${current.interfaceName} 上的 ${current.localIp} 已不可用）")
             return
         }
         handler.postDelayed(watch, WATCH_MS)

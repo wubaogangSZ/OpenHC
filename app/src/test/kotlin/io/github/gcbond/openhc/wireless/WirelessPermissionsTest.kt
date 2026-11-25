@@ -16,6 +16,11 @@ import kotlin.test.assertTrue
 
 /** 无线连接要的运行时权限按系统版本定，申请之后的结论。 */
 class WirelessPermissionsTest {
+    @Test fun lanRequestsStationMetadataNotTetheringPermissions() {
+        assertEquals(emptyList(), WirelessPermissions.required(16, true))
+        assertEquals(listOf(FINE_LOCATION), WirelessPermissions.required(23, true))
+        assertEquals(listOf(BLUETOOTH_CONNECT, FINE_LOCATION, COARSE_LOCATION), WirelessPermissions.toRequest(33, false, sharedLan = true))
+    }
 
     @Test
     fun requiredPermissionsByVersion() {

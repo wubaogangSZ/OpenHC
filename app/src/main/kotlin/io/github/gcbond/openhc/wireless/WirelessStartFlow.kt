@@ -36,13 +36,13 @@ internal class WirelessStartFlow(
             return
         }
         // 安卓 6～7 用旧接口开热点要「修改系统设置」：它不在运行时弹窗里，只能拉起系统设置页让用户打开。
-        if (WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
+        if (!wirelessPrefs.sharedLan && WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
             Log.i(TAG, "安卓 8.0 以下开热点要「修改系统设置」：拉起系统设置页")
             controller().reportBlocked(WirelessNotice.WriteSettingsRequired)
             openWriteSettings()
             return
         }
-        val missing = WirelessPermissions.missing(sdk, ::granted)
+        val missing = WirelessPermissions.missing(sdk, wirelessPrefs.sharedLan, ::granted)
         // 通知权限只问一次（和有线共用这个记号），拒绝了也照常连接。
         val askNotifications = sdk >= Build.VERSION_CODES.TIRAMISU && !settings.notificationPermissionAsked &&
             !granted(WirelessPermissions.POST_NOTIFICATIONS)
@@ -57,7 +57,7 @@ internal class WirelessStartFlow(
             (if (askAdvertise) WirelessPermissions.advertise(sdk) else emptyList()) +
                 (if (askNotifications) listOf(WirelessPermissions.POST_NOTIFICATIONS) else emptyList())
         } else {
-            WirelessPermissions.toRequest(sdk, askNotifications, askAdvertise)
+            WirelessPermissions.toRequest(sdk, askNotifications, askAdvertise, wirelessPrefs.sharedLan)
         }
         Log.i(TAG, "申请权限：${request.joinToString()}")
         try {
@@ -70,9 +70,9 @@ internal class WirelessStartFlow(
 
     /** 由 [Activity.onRequestPermissionsResult] 转进来。 */
     fun onPermissionResult() {
-        val denied = WirelessPermissions.afterRequest(Build.VERSION.SDK_INT, ::granted) {
+        val denied = WirelessPermissions.afterRequest(Build.VERSION.SDK_INT, ::granted, {
             io.github.gcbond.openhc.compat.Compat.shouldShowRationale(activity, it)
-        }
+        }, wirelessPrefs.sharedLan)
         if (denied == null) {
             controller().start()
         } else {

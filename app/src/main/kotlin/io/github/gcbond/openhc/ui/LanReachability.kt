@@ -29,25 +29,10 @@ internal object LanReachability {
                     val raw = wifi?.connectionInfo?.ipAddress ?: 0
                     require(raw != 0) { "车机 Wi-Fi 没有 IPv4 地址" }
                     val ip = InetAddress.getByAddress(ByteArray(4) { (raw ushr (8 * it)).toByte() })
-                    server.bind(InetSocketAddress(ip, 0), 1)
-                    server.soTimeout = 90_000
+                    server.bind(InetSocketAddress(ip, 0), 4)
                     update("手机浏览器打开：http://${ip.hostAddress}:${server.localPort}/\n90 秒内有效；成功后显示手机 IP。")
-                    server.accept().use { client ->
-                        client.soTimeout = 3000
-                        val input = client.getInputStream().buffered()
-                        val bytes = java.io.ByteArrayOutputStream()
-                        var tail = 0
-                        while (bytes.size() < 8192) {
-                            val b = input.read()
-                            if (b < 0) break
-                            bytes.write(b)
-                            tail = (tail shl 8) or b
-                            if (tail == 0x0d0a0d0a) break
-                        }
-                        require(tail == 0x0d0a0d0a && bytes.toString("US-ASCII").startsWith("GET / ")) { "未收到完整的浏览器请求，请重试" }
-                        client.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 13\r\nConnection: close\r\n\r\nOpenHC LAN OK".toByteArray(Charsets.US_ASCII))
-                        update("车机收到连接：${client.inetAddress.hostAddress}\n若来自你的手机，请把此地址填入手机 IPv4。此测试不代表 HiCar 已连接。")
-                    }
+                    val peer = LanHttpProbe.awaitBrowser(server)
+                    update("车机收到连接：$peer\n若来自你的手机，请把此地址填入手机 IPv4。此测试不代表 HiCar 已连接。")
                 }
             } catch (e: Exception) { update("测试未完成：${e.message ?: e.javaClass.simpleName}") }
         }

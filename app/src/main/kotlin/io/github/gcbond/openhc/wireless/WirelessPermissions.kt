@@ -35,10 +35,11 @@ object WirelessPermissions {
      * 必须有的运行时权限。安卓 8.0 以下走旧接口开热点，不要位置权限（那是本地热点才有的要求），
      * 换成 [WRITE_SETTINGS]（安卓 6.0 起才要，它只能去系统设置页授权，见 [needsWriteSettings]）。
      */
-    fun required(sdkInt: Int): List<String> {
+    fun required(sdkInt: Int, sharedLan: Boolean = false): List<String> {
         val list = ArrayList<String>(2)
         if (sdkInt >= S) list += BLUETOOTH_CONNECT
         when {
+            sharedLan && sdkInt >= M -> list += FINE_LOCATION
             sdkInt >= TIRAMISU -> list += NEARBY_WIFI_DEVICES
             sdkInt >= O -> list += FINE_LOCATION
             sdkInt >= M -> list += WRITE_SETTINGS
@@ -48,6 +49,8 @@ object WirelessPermissions {
 
     /** 还缺的必须权限。 */
     fun missing(sdkInt: Int, granted: (String) -> Boolean): List<String> = required(sdkInt).filterNot(granted)
+
+    fun missing(sdkInt: Int, sharedLan: Boolean, granted: (String) -> Boolean) = required(sdkInt, sharedLan).filterNot(granted)
 
     /** 安卓 6～7.1 用旧接口开热点要「修改系统设置」：它不在运行时弹窗里，只能拉起系统设置页让用户打开。 */
     fun needsWriteSettings(sdkInt: Int): Boolean = sdkInt in M until O
@@ -60,9 +63,9 @@ object WirelessPermissions {
      * [advertise] 为 true（开着无线自动回连）时再加上广播权限。
      * [WRITE_SETTINGS] 不在里面：它不走运行时弹窗，由界面单独拉起系统设置页。
      */
-    fun toRequest(sdkInt: Int, askNotifications: Boolean, advertise: Boolean = false): List<String> {
-        val list = ArrayList(required(sdkInt).filterNot { it == WRITE_SETTINGS })
-        if (sdkInt in S until TIRAMISU) list += COARSE_LOCATION
+    fun toRequest(sdkInt: Int, askNotifications: Boolean, advertise: Boolean = false, sharedLan: Boolean = false): List<String> {
+        val list = ArrayList(required(sdkInt, sharedLan).filterNot { it == WRITE_SETTINGS })
+        if (sdkInt >= S && FINE_LOCATION in list) list += COARSE_LOCATION
         if (advertise) list += advertise(sdkInt)
         if (askNotifications && sdkInt >= TIRAMISU) list += POST_NOTIFICATIONS
         return list
@@ -76,13 +79,14 @@ object WirelessPermissions {
         sdkInt: Int,
         granted: (String) -> Boolean,
         canAskAgain: (String) -> Boolean,
+        sharedLan: Boolean = false,
     ): WirelessNotice.PermissionsDenied? {
-        val missing = missing(sdkInt, granted)
+        val missing = missing(sdkInt, sharedLan, granted)
         if (missing.isEmpty()) return null
         return WirelessNotice.PermissionsDenied(
             missing = missing,
             permanently = missing.any { !canAskAgain(it) },
-            approximateOnly = sdkInt in S until TIRAMISU && FINE_LOCATION in missing && granted(COARSE_LOCATION),
+            approximateOnly = sdkInt >= S && FINE_LOCATION in missing && granted(COARSE_LOCATION),
         )
     }
 }

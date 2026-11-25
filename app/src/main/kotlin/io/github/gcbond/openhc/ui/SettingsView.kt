@@ -410,7 +410,9 @@ internal class SettingsView(context: Context) : ScrollView(context) {
             saveRow.addView(actionButton(context, context.getString(R.string.settings_car_hotspot_save)) {
                 val name = nameInput.text.toString().trim()
                 val password = passwordInput.text.toString()
-                if (lan && !io.github.gcbond.openhc.core.common.codec.Ipv4Text.isCanonical(phoneIp.text.toString().trim())) {
+                if (lan && ("##" in name || "##" in password)) {
+                    (if ("##" in name) nameInput else passwordInput).error = "HiCar 网络参数不支持连续两个 #，请换用其他网络或修改配置"
+                } else if (lan && !io.github.gcbond.openhc.core.common.codec.Ipv4Text.isCanonical(phoneIp.text.toString().trim())) {
                     phoneIp.error = "请输入手机当前的 IPv4 地址"
                 } else if (lan && !(password.length in 8..63 && password.all { it.code in 32..126 } || password.length == 64 && password.all { it in "0123456789abcdefABCDEF" })) {
                     passwordInput.error = "需使用有效的 WPA2 个人网络密码"

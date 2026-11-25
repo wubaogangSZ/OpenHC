@@ -482,7 +482,7 @@ class WirelessController(
             return blocked(kind, WirelessNotice.BluetoothOff, AutoHold.BLUETOOTH_OFF)
         }
         val wifi = WifiStatus.read(app)
-        val missing = WirelessPermissions.missing(Build.VERSION.SDK_INT) { granted(it) }
+        val missing = WirelessPermissions.missing(Build.VERSION.SDK_INT, wirelessPrefs.sharedLan) { granted(it) }
         if (missing.isNotEmpty()) {
             return blocked(kind, WirelessNotice.PermissionsDenied(missing, permanently = false), AutoHold.PERMISSIONS_MISSING)
         }
@@ -556,7 +556,7 @@ class WirelessController(
                 "蓝牙地址来源 ${bluetooth.source}，deviceId ${config.deviceId.take(4)}…，" +
                 "画布 ${display.width}x${display.height}@${display.fps} dpi ${display.dpi}，系统 ${Build.VERSION.SDK_INT}，$wifi，" +
                 "已配对手机 ${trustStore.peerCount} 台，声音 ${audio ?: "关"}，" +
-                "手机加入的网络 ${if (carHotspot != null) "车机自带热点（$carHotspot）" else "本地热点"}，" +
+                "手机加入的网络 ${if (carHotspot?.lanPhoneIp != null) "共享局域网" else if (carHotspot != null) "车机自带热点" else "本地热点"}，" +
                 "广播 ${beacon?.let { "开（重新发布 ${it.republishMillis / 1000} 秒，GATT ${if (it.gatt) "开" else "关"}${if (it.declareRandomAddress) "，声明随机地址" else ""}）" } ?: "不发"}",
         )
         DiagnosticLog.log(TAG, "第 ${current.id} 次无线连接的清晰度：${clarity.key}，声明码率 ${VideoClarity.describe(config.display.bitrate)}")
@@ -826,7 +826,7 @@ class WirelessController(
             identityLoaded = IdentityLoader.load(app) is IdentityLoader.Result.Loaded,
             bluetoothAddressKnown = address != null,
             bluetoothOn = BluetoothStatus.state(adapter) == BluetoothStatus.State.ON,
-            permissionsGranted = WirelessPermissions.missing(sdk) { granted(it) }.isEmpty(),
+            permissionsGranted = WirelessPermissions.missing(sdk, wirelessPrefs.sharedLan) { granted(it) }.isEmpty(),
             knownPhones = if (forDial) 1 else wirelessPrefs.knownPhones.size,
             overlayGranted = forDial || overlayGranted(),
         )
