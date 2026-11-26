@@ -998,7 +998,8 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
         return settingsGroup(
             context,
             context.getString(R.string.settings_group_diagnostic),
-            listOf(view, export, share, bluetooth),
+            listOf(settingsRow(context, "USB 有线诊断", "查看车机识别到的 USB 设备及插拔变化。",
+                actionButton(context, "检查 USB") { UsbHostCheck.show(context) }), view, export, share, bluetooth),
         )
     }
 
