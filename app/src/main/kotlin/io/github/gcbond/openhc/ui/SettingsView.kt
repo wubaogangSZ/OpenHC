@@ -60,23 +60,29 @@ import java.util.Date
  * 设置页：画面、方向盘按键、连接方式、启动、声音（实验）、诊断。
  *
  * android4-support 分支：从 Compose 改成原生 View。结构与原版一致：
- * 顶栏「设置」+ 生效说明 + 「返回」；宽屏两列（左：画面、方向盘按键；右：连接方式、启动、声音、诊断），窄屏一列。
+ * 宽屏固定分类目录，窄屏用选择菜单；内容区独立滚动。
  * 每次 [render] 重建整页 —— 设置项都是即时生效的，重建最简单可靠。
  */
-internal class SettingsView(context: Context) : ScrollView(context) {
+internal class SettingsView(context: Context) : LinearLayout(context) {
 
     private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private var onBackAction: () -> Unit = {}
     private var renderFn: (() -> Unit)? = null
     private var pendingLePairing = false
+    private enum class Category(val title: Int) {
+        PICTURE(R.string.settings_group_picture), CONNECTION(R.string.settings_group_connection),
+        BOOT(R.string.settings_boot_title), AUDIO(R.string.settings_audio),
+        KEYS(R.string.settings_media_keys), DIAGNOSTICS(R.string.settings_group_diagnostic),
+    }
+    private var category = Category.PICTURE
+    private var contentScroll: ScrollView? = null
 
     /** 「让车机连这台手机」点了以后回调给 Activity：车机主动拨这台手机。 */
     private var reconnectPhoneAction: (String) -> Unit = {}
 
     init {
         setBackgroundColor(Palette.Background)
-        isFillViewport = true
-        addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(root, LinearLayout.LayoutParams(-1, -1))
     }
 
     fun render(
@@ -98,44 +104,55 @@ internal class SettingsView(context: Context) : ScrollView(context) {
         }
         renderFn = rebuild
 
+        val previousY = contentScroll?.scrollY ?: 0
         root.removeAllViews()
         root.setPadding(side, 0, side, 0)
         root.addView(topBar())
 
-        val left = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+        fun select(next: Category) {
+            if (category == next) return
+            category = next
+            contentScroll = null
+            rebuild()
         }
-        left.addView(pictureGroup(settings, rebuild, compact))
-        left.addView(spacer(if (compact) 12 else 20))
-        left.addView(mediaKeyGroup(rebuild))
-
-        val right = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        right.addView(connectionGroup(settings, systemBluetoothAddress, onReadCandidates, rebuild, compact))
-        right.addView(spacer(if (compact) 12 else 20))
-        right.addView(bootGroup(settings, rebuild, compact))
-        right.addView(spacer(if (compact) 12 else 20))
-        right.addView(audioGroup(rebuild, compact))
-        right.addView(spacer(if (compact) 12 else 20))
-        right.addView(diagnosticGroup())
-
+        val body = LinearLayout(context).apply { orientation = if (wide) HORIZONTAL else VERTICAL }
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         if (wide) {
-            val columns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            columns.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            columns.addView(spacer(16, horizontal = true))
-            columns.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            root.addView(columns)
+            val rail = context.column()
+            for (item in Category.values()) {
+                val button = actionButton(context, context.getString(item.title)) { select(item) }
+                button.isSelected = item == category
+                if (button.isSelected) button.background = context.roundedBackground(Palette.On, 6f)
+                rail.addView(button, LinearLayout.LayoutParams(-1, context.dp(48f)))
+            }
+            body.addView(ScrollView(context).apply { addView(rail) }, LinearLayout.LayoutParams(context.dp(144f), -1))
+            body.addView(spacer(16, horizontal = true))
         } else {
-            root.addView(left)
-            root.addView(spacer(12))
-            root.addView(right)
+            body.addView(actionButton(context, "分类：${context.getString(category.title)} ▾") {
+                val choices = Category.values()
+                android.app.AlertDialog.Builder(context).setTitle("设置分类")
+                    .setSingleChoiceItems(choices.map { context.getString(it.title) }.toTypedArray(), category.ordinal) { dialog, index ->
+                        dialog.dismiss(); select(choices[index])
+                    }.show()
+            })
         }
-
-        root.addView(footer(compact), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        val page = context.column()
+        page.addView(when (category) {
+            Category.PICTURE -> pictureGroup(settings, rebuild, compact)
+            Category.CONNECTION -> connectionGroup(settings, systemBluetoothAddress, onReadCandidates, rebuild, compact)
+            Category.BOOT -> bootGroup(settings, rebuild, compact)
+            Category.AUDIO -> audioGroup(rebuild, compact)
+            Category.KEYS -> mediaKeyGroup(rebuild)
+            Category.DIAGNOSTICS -> diagnosticGroup()
+        })
+        page.addView(footer(compact), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = context.dp(12f)
             bottomMargin = context.dp(16f)
         })
+        val scroll = ScrollView(context).apply { addView(page) }
+        contentScroll = scroll
+        body.addView(scroll, if (wide) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, 0, 1f))
+        if (previousY > 0) scroll.post { scroll.scrollTo(0, previousY) }
     }
 
     private fun rebuild() {
