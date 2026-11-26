@@ -825,9 +825,10 @@ class WirelessReceiverSessionTest {
         d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "hs")
         // 手机暂时拒绝（例如在问用户要不要关热点，过一阵才回拒绝）：不结束，控制通道留着。
-        d.now += WirelessReceiverSession.QUICK_DECLINE_MILLIS
+        d.now += 3_000L
         assertEquals(listOf("event ReconnectAwaitingPhone(状态=1)"), d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no"))
-        assertTrue(d.tick(d.now + d.config.timeouts.reconnectConfirmMillis - 1).isEmpty())
+        // 手机自己来请求之前，重问的定时还没到：什么也不发。
+        assertTrue(d.tick(d.now + d.config.timeouts.reconnectRetryMillis - 1).isEmpty())
         // 手机自己来请求开认证子通道：照手机连上来时的做法开监听、回通道号。
         assertEquals(listOf("rfcomm-listen BLUETOOTH_AUTH $subchannelUuid"), d.btData(WirelessChannel.BLUETOOTH_CONTROL, "auth?"))
         assertEquals(listOf("rfcomm-write BLUETOOTH_CONTROL rfcomm:5"), d.btListening(WirelessChannel.BLUETOOTH_AUTH, 5))
@@ -844,18 +845,44 @@ class WirelessReceiverSessionTest {
     }
 
     @Test
-    fun reconnectDeclinedEndsWhenPhoneNeverConfirms() {
+    fun reconnectDeclinedRetriesThenEndsWhenPhoneNeverAgrees() {
         val d = Driver()
         d.startReconnect()
         d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "hs")
-        d.now += WirelessReceiverSession.QUICK_DECLINE_MILLIS
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no")
+        // 到点再问一次：重发命令 3，手机又拒（照样是「等手机」）。
+        val retryAt = d.now + d.config.timeouts.reconnectRetryMillis
+        assertEquals(
+            listOf("rfcomm-write BLUETOOTH_CONTROL authreq-again"),
+            d.tick(retryAt).filterNot { it == "diag" },
+        )
+        assertTrue(d.layers.calls.contains("bt.repeatAuthChannelRequest"))
+        assertEquals(listOf("event ReconnectAwaitingPhone(状态=1)"), d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no"))
+        // 总时限从第一次被拒算起，重问不往后推。
         d.tick(d.now + d.config.timeouts.reconnectConfirmMillis)
         val reason = assertIs<WirelessEndReason.ReconnectFailed>(d.ended())
-        assertEquals("手机上一直没确认", reason.detail)
+        assertEquals("手机上一直没同意", reason.detail)
         assertFalse(reason.needsPairing)
         assertTrue("rfcomm-close BLUETOOTH_CONTROL" in d.outputs.map { d.describe(it) })
+    }
+
+    @Test
+    fun reconnectRetryStopsAfterLimit() {
+        val d = Driver()
+        d.startReconnect()
+        d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
+        d.btData(WirelessChannel.BLUETOOTH_CONTROL, "hs")
+        d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no")
+        // 一直拒：每 8 秒重问一次，问满 5 次就不再问，只等手机自己来。
+        repeat(5) {
+            d.tick(d.now + d.config.timeouts.reconnectRetryMillis)
+            d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no")
+        }
+        val asked = d.layers.calls.count { it == "bt.repeatAuthChannelRequest" }
+        assertEquals(5, asked)
+        assertTrue(d.tick(d.now + d.config.timeouts.reconnectRetryMillis * 3).isEmpty())
+        assertEquals(5, d.layers.calls.count { it == "bt.repeatAuthChannelRequest" })
     }
 
     @Test
@@ -864,10 +891,9 @@ class WirelessReceiverSessionTest {
         d.startReconnect()
         d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "hs")
-        d.now += WirelessReceiverSession.QUICK_DECLINE_MILLIS
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no")
         d.btClosed(WirelessChannel.BLUETOOTH_CONTROL)
-        assertEquals("手机上没确认（关了连接）", assertIs<WirelessEndReason.ReconnectFailed>(d.ended()).detail)
+        assertEquals("手机没同意（关了连接）", assertIs<WirelessEndReason.ReconnectFailed>(d.ended()).detail)
     }
 
     @Test
@@ -1010,30 +1036,27 @@ class WirelessReceiverSessionTest {
     }
 
     @Test
-    fun reconnectDeclinedAtOnceEndsAsNeedsPairing() {
+    fun reconnectDeclinedAtOnceCanSucceedOnRetry() {
         val d = Driver()
         d.startReconnect()
         d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "hs")
-        // 手机删了这辆车：当场拒绝、什么都不弹。不留着控制通道干等。
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no")
-        assertTrue(assertIs<WirelessEndReason.ReconnectFailed>(d.ended()).needsPairing)
-        assertTrue(d.outputs.none { it is WirelessEvent.ReconnectAwaitingPhone })
+        d.tick(d.now + d.config.timeouts.reconnectRetryMillis)
+        assertEquals(listOf("rfcomm-connect BLUETOOTH_AUTH $subchannelUuid 通道 8"), d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-ok"))
+        assertTrue(d.outputs.none { it is WirelessEvent.Ended })
     }
 
     @Test
-    fun dialDeclinedAtOnceEndsSoTheCodeCanBeScannedAgain() {
+    fun dialDeclinedAtOnceKeepsControlForRetry() {
         val d = Driver()
         d.startWithDial()
         d.btListening(WirelessChannel.BLUETOOTH_CONTROL, 0)
         d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "hs")
-        // 手机不认这辆车：马上拒绝、什么都不弹。不等确认，结束后由调用方重新出二维码。
-        d.now += WirelessReceiverSession.QUICK_DECLINE_MILLIS - 1
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no")
-        val reason = assertIs<WirelessEndReason.ReconnectFailed>(d.ended())
-        assertTrue(reason.needsPairing)
-        assertTrue(d.outputs.none { it is WirelessEvent.ReconnectAwaitingPhone })
+        assertEquals(listOf("rfcomm-write BLUETOOTH_CONTROL authreq-again"), d.tick(d.now + d.config.timeouts.reconnectRetryMillis).filterNot { it == "diag" })
+        assertTrue(d.outputs.none { it is WirelessEvent.Ended })
     }
 
     @Test
@@ -1044,7 +1067,7 @@ class WirelessReceiverSessionTest {
         d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
         d.btData(WirelessChannel.BLUETOOTH_CONTROL, "hs")
         // 手机弹框问用户（例如要不要关热点）时过一阵才回拒绝：照旧留着控制通道等确认。
-        d.now += WirelessReceiverSession.QUICK_DECLINE_MILLIS
+        d.now += 3_000L
         assertEquals(listOf("event ReconnectAwaitingPhone(状态=1)"), d.btData(WirelessChannel.BLUETOOTH_CONTROL, "cmd4-no"))
         assertTrue(d.outputs.none { it is WirelessEvent.Ended })
     }

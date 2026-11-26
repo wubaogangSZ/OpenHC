@@ -188,6 +188,26 @@ class NearbySession(
         check(authRequestTag == null) { "认证子通道只请求一次" }
         require(tag.isNotEmpty()) { "业务标签不能为空" }
         authRequestTag = tag.copyOf()
+        return sendAuthChannelRequest(tag)
+    }
+
+    /**
+     * 手机拒绝过之后再请求一次认证子通道：通道、业务号、业务标签都不变，只把「已经应答过」的标记清掉，
+     * 好让手机这次的应答还能被 [onSocketResponse] 认出来。没请求过就抛异常。
+     *
+     * 为什么要重试：实车（安卓 5.1 车机 + 华为手机）上手机拒了一次之后就一直在等车机再问，
+     * 车机以前拒了只干等 120 秒，等于白白浪费一次机会。
+     */
+    fun repeatAuthChannelRequest(): List<NearbyAction> {
+        check(!closed) { "控制通道已作废" }
+        check(link == NearbyLink.BLUETOOTH && initiator) { "只有车机主动连上的蓝牙控制通道才请求认证子通道" }
+        check(handshakeComplete) { "控制通道握手还没完成" }
+        val tag = authRequestTag ?: throw IllegalStateException("还没请求过认证子通道")
+        authAnswered = false
+        return sendAuthChannelRequest(tag)
+    }
+
+    private fun sendAuthChannelRequest(tag: ByteArray): List<NearbyAction> {
         val request = SocketMessages.Request(NearbyLink.BLUETOOTH.channel, BUSINESS_AUTH, tag.copyOf(), 0, null)
         val out = ArrayList<NearbyAction>(1)
         send(SocketMessages.OUTER_TYPE_MESSAGE, encodeTlv(SocketMessages.CMD_CREATE_REQUEST, SocketMessages.encodeRequest(request)), out)
