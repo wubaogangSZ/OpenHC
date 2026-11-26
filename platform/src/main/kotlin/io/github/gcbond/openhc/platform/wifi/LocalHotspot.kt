@@ -151,8 +151,11 @@ class LocalHotspotOwner private constructor(context: Context) {
     /** 准备开一次热点：[LocalHotspotHandle.start] 才开始申请。[log] 在工作线程上调用。 */
     fun create(events: LocalHotspotEvents, log: (String) -> Unit = {}): LocalHotspotHandle {
         val id = synchronized(idLock) { nextId++ }
-        return Run(id, events, log)
+        return Run(id, events, log, null)
     }
+
+    fun createManual(events: LocalHotspotEvents, config: android.net.wifi.WifiConfiguration): LocalHotspotHandle =
+        Run(synchronized(idLock) { nextId++ }, events, {}, config)
 
     /**
      * 先把热点开好留着（无线开着时调用）：现在就申请，连接结束也不关，下一次连接直接接手，直到 [coolDown]。
@@ -178,7 +181,8 @@ class LocalHotspotOwner private constructor(context: Context) {
 
     private enum class Stage { NEW, WAITING_SYSTEM, WAITING_ADDRESS, READY, ENDED }
 
-    private inner class Run(val id: Int, private val events: LocalHotspotEvents, val log: (String) -> Unit) : LocalHotspotHandle {
+    private inner class Run(val id: Int, private val events: LocalHotspotEvents, val log: (String) -> Unit,
+        val manualConfig: android.net.wifi.WifiConfiguration?) : LocalHotspotHandle {
         @Volatile
         private var stopped = false
 
@@ -195,6 +199,11 @@ class LocalHotspotOwner private constructor(context: Context) {
                 if (stopped || stage != Stage.NEW) return@post
                 // 上一次连接还在收尾：先把它的热点关掉，不然这次会被当成「另一次连接正在用热点」。
                 flushDraining()
+                if (manualConfig != null && (machine.busy || machine.held || wifi?.let { LegacyHotspot.state(it) } !in listOf(11, 14))) {
+                    stage = Stage.ENDED
+                    events.onFailed("热点已被占用、正在切换或状态不可读；请先停止其他热点再试")
+                    return@post
+                }
                 stage = Stage.WAITING_SYSTEM
                 runs[id] = this
                 drive { machine.start(id, now()) }
@@ -425,7 +434,7 @@ class LocalHotspotOwner private constructor(context: Context) {
                 "车机 WiFi ${if (stationOn) "开着，当前连接 ${stationFrequency()} MHz" else "关着"}）",
         )
         val config = try {
-            LegacyHotspot.configuration()
+            machine.owner?.let { runs[it]?.manualConfig } ?: LegacyHotspot.configuration()
         } catch (e: RuntimeException) {
             return rejected("拼不出热点配置：${e.javaClass.simpleName}")
         }

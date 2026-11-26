@@ -349,6 +349,7 @@ internal class SettingsView(context: Context) : ScrollView(context) {
 
         // 用「车机自带热点」。
         rows += carHotspotRow(wirelessPrefs, rebuild)
+        if (android.os.Build.VERSION.SDK_INT < 26) rows += actionButton(context, "车机 Wi-Fi 共享") { ManualWifiShare.show(context) }
 
         return settingsGroup(context, context.getString(R.string.settings_group_connection), rows)
     }
