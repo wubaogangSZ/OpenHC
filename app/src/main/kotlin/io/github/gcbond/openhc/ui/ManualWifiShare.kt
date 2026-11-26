@@ -100,13 +100,24 @@ internal object ManualWifiShare {
         }.orEmpty().ifEmpty { "未报告" }
         run = LocalHotspotOwner.get(app).createManual(object : LocalHotspotEvents {
             override fun onReady(hotspot: LocalHotspot) {
-                val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                val c = wifi?.let { LegacyHotspot.currentConfiguration(it) }
-                report("热点已就绪：${hotspot.networkName}\n车机 IPv4：${hotspot.localIp}\n频率：${hotspot.frequencyMhz} MHz（${hotspot.frequencySource.label}）\n系统配置（非手机协商结果）\n密钥管理：${flags(c?.allowedKeyManagement, WifiConfiguration.KeyMgmt.strings)}\n单播：${flags(c?.allowedPairwiseCiphers, WifiConfiguration.PairwiseCipher.strings)}\n组播：${flags(c?.allowedGroupCiphers, WifiConfiguration.GroupCipher.strings)}", false)
+                val details = optionalWifiDetails {
+                    val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    val c = wifi?.let { LegacyHotspot.currentConfiguration(it) }
+                    "密钥管理：${flags(c?.allowedKeyManagement, WifiConfiguration.KeyMgmt.strings)}\n单播：${flags(c?.allowedPairwiseCiphers, WifiConfiguration.PairwiseCipher.strings)}\n组播：${flags(c?.allowedGroupCiphers, WifiConfiguration.GroupCipher.strings)}"
+                }
+                report("热点已就绪：${hotspot.networkName}\n车机 IPv4：${hotspot.localIp}\n频率：${hotspot.frequencyMhz} MHz（${hotspot.frequencySource.label}）\n系统配置（非手机协商结果）\n$details", false)
             }
             override fun onFailed(message: String) = report("开启失败：$message", true)
             override fun onLost(message: String) = report("热点已断开：$message", true)
         }, config)
         message = "正在开启热点…"; handle = run; run.start()
     }
+}
+
+internal fun optionalWifiDetails(read: () -> String): String = try {
+    read()
+} catch (_: LinkageError) {
+    "加密参数未报告"
+} catch (_: RuntimeException) {
+    "加密参数未报告"
 }

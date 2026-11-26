@@ -553,6 +553,7 @@ internal class SettingsView(context: Context) : ScrollView(context) {
     }
 
     private fun showReconnectPhoneDialog() {
+        lateinit var dialog: android.app.AlertDialog
         val inner = context.column()
         inner.addView(
             context.textView(context.getString(R.string.settings_reconnect_phone_dialog_hint), sizeSp = 13f, color = Palette.Muted),
@@ -573,7 +574,7 @@ internal class SettingsView(context: Context) : ScrollView(context) {
                         setPadding(context.dp(4f), context.dp(9f), context.dp(4f), context.dp(9f))
                         isClickable = true
                         isFocusable = true
-                        setOnClickListener { dialFromDialog(phone.address) }
+                        setOnClickListener { dialog.dismiss(); dialFromDialog(phone.address) }
                     },
                 )
             }
@@ -603,7 +604,7 @@ internal class SettingsView(context: Context) : ScrollView(context) {
         }
         inner.addView(input)
 
-        val dialog = android.app.AlertDialog.Builder(context)
+        dialog = android.app.AlertDialog.Builder(context)
             .setTitle(R.string.settings_reconnect_phone)
             // 不再套一层 ScrollView：里层列表自己滚，外层再滚一次在老车机上容易点不动输入框。
             .setView(inner.apply {

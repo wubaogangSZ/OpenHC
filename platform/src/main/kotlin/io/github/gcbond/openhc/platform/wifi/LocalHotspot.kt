@@ -122,6 +122,15 @@ class LocalHotspotOwner private constructor(context: Context) {
     /** 旧接口开热点等它起来的最后时刻。 */
     private var legacyDeadline = 0L
     private val legacyPollTask = Runnable { legacyPoll() }
+    private val manualHealthPoll = object : Runnable {
+        override fun run() {
+            if (machine.owner?.let { runs[it]?.manualConfig } == null) return
+            when (wifi?.let { LegacyHotspot.state(it) }) {
+                11, WIFI_AP_STATE_FAILED -> onSystemStopped()
+                else -> handler.postDelayed(this, 2_000L)
+            }
+        }
+    }
 
     /** 先开好留着时给的日志：没有连接用着热点时，申请和系统回话写到这里。 */
     private var standbyLog: ((String) -> Unit)? = null
@@ -469,16 +478,17 @@ class LocalHotspotOwner private constructor(context: Context) {
                 legacyInfo = read
                 note("热点开起来了：加密 ${read.security.label}，${read.hint ?: "读不到频段"}")
                 when {
-                    LocalHotspotRules.networkName(read.ssid) == null -> return rejected("读不到热点的网络名")
-                    read.passphrase.isNullOrEmpty() -> return rejected("热点没有口令，手机按这套连接方式连不上")
+                    LocalHotspotRules.networkName(read.ssid) == null -> return rejectStartedLegacy("读不到热点的网络名")
+                    read.passphrase.isNullOrEmpty() -> return rejectStartedLegacy("热点没有口令，手机按这套连接方式连不上")
                 }
                 // 交给状态机（和系统回调一样走 onStarted）：它会按主人有没有走决定留着还是关掉。
                 drive { machine.onStarted(now()) }
+                if (machine.owner?.let { runs[it]?.manualConfig } != null) handler.postDelayed(manualHealthPoll, 2_000L)
                 return
             }
             WIFI_AP_STATE_FAILED -> return rejected("系统开热点失败（WIFI_AP_STATE_FAILED）")
         }
-        if (now() >= legacyDeadline) return rejected("申请开热点后 ${LEGACY_START_WAIT_MS / 1000} 秒热点还没起来")
+        if (now() >= legacyDeadline) return rejectStartedLegacy("申请开热点后 ${LEGACY_START_WAIT_MS / 1000} 秒热点还没起来")
         handler.postDelayed(legacyPollTask, LEGACY_POLL_MS)
     }
 
@@ -506,6 +516,13 @@ class LocalHotspotOwner private constructor(context: Context) {
         } catch (e: RuntimeException) {
             // 关不掉也无妨：系统在本进程退出时会收回。
         }
+    }
+
+    private fun rejectStartedLegacy(reason: String) {
+        val closed = try { wifi?.let { LegacyHotspot.enable(it, null, false) } == true } catch (_: RuntimeException) { false }
+        legacyConfig = null
+        legacyInfo = null
+        rejected(if (closed) "$reason；已请求关闭热点" else "$reason；关闭未获系统确认，请检查系统热点开关")
     }
 
     /** 申请和系统回话写到谁的日志里：有连接在用热点写它的，没有写先开好留着时给的。只在工作线程上调用。 */
@@ -553,6 +570,7 @@ class LocalHotspotOwner private constructor(context: Context) {
         // 安卓 8.0 以下没有本地热点，走旧的 setWifiApEnabled（见 LegacyHotspot），关法也不一样。
         if (LegacyHotspot.isLegacy(Build.VERSION.SDK_INT)) {
             handler.removeCallbacks(legacyPollTask)
+            handler.removeCallbacks(manualHealthPoll)
             legacyConfig = null
             return releaseLegacy()
         }
