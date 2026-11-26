@@ -56,6 +56,8 @@ class OpenHcApp : Application() {
         super.onCreate()
         // 诊断日志要尽早初始化：后面各层的连接日志都往这个文件里写。
         DiagnosticLog.init(this)
+        io.github.gcbond.openhc.settings.CrashEvidence.install(filesDir) { DiagnosticLog.log("OpenHC-Crash", it) }
+        DiagnosticLog.log("OpenHC-Process", "启动 pid=${android.os.Process.myPid()} API=${android.os.Build.VERSION.SDK_INT}")
         registerActivityLifecycleCallbacks(uiVisibility)
         // 有线开始时无线让出等回连，有线结束后无线再回到等待。
         connection.addHostListener {

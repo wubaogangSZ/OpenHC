@@ -966,7 +966,10 @@ class WirelessController(
             },
             results = results,
             onEvent = { event -> onWirelessEvent(this, event) },
-            log = { Log.i(TAG, "[$id] $it") },
+            log = { message ->
+                if (message.contains("监听已开") || message.contains("等连接时出错")) DiagnosticLog.log(TAG, "[$id] $message")
+                else Log.i(TAG, "[$id] $message")
+            },
         )
         val bridge: WirelessRunnerBridge = WirelessRunnerBridge(
             session,
@@ -1160,6 +1163,7 @@ class WirelessController(
     private fun teardown(current: Attempt) {
         if (current.tearingDown) return
         current.tearingDown = true
+        DiagnosticLog.log(TAG, "[${current.id}] 开始无线会话收尾")
         current.inputReady = false
         MediaKeys.gone(current.keys)
         // 0. 先停广播：收尾可能要几秒，别让手机这时再按广播连过来。

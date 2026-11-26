@@ -64,9 +64,9 @@ object DiagnosticLog {
     fun log(tag: String, message: String) {
         Log.i(tag, message)
         val target = synchronized(lock) { file } ?: return
-        val line = "${timeFormat.format(Date())} $tag/$message\n"
         try {
             synchronized(lock) {
+                val line = "${timeFormat.format(Date())} $tag/$message\n"
                 if (target.length() > MAX_BYTES) trim(target)
                 target.appendText(line, Charsets.UTF_8)
             }
