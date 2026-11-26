@@ -482,6 +482,9 @@ class WirelessController(
             return blocked(kind, WirelessNotice.BluetoothOff, AutoHold.BLUETOOTH_OFF)
         }
         val wifi = WifiStatus.read(app)
+        if (wirelessPrefs.sharedLan && WifiStatus.clientSearching(app)) {
+            DiagnosticLog.log(TAG, "共享局域网：车机 Wi-Fi 开着，但尚未关联接入点；请确认车机和手机已连上同一网络")
+        }
         val missing = WirelessPermissions.missing(Build.VERSION.SDK_INT, wirelessPrefs.sharedLan) { granted(it) }
         if (missing.isNotEmpty()) {
             return blocked(kind, WirelessNotice.PermissionsDenied(missing, permanently = false), AutoHold.PERMISSIONS_MISSING)

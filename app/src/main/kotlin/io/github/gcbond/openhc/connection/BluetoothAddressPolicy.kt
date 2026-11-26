@@ -37,6 +37,7 @@ object BluetoothAddressPolicy {
      */
     val PROPERTY_KEYS = listOf(
         "persist.sys.bt_addr",
+        "persist.vehicle.bt.mac_addr",
         "persist.vendor.bt.bdaddr",
         "persist.bluetooth.bdaddr",
         "ro.bt.bdaddr_path_addr",
