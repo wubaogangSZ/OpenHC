@@ -571,9 +571,18 @@ class SocketRunner(
 
         fun describe(e: Throwable): String = e.javaClass.simpleName + (e.message?.let { "：$it" } ?: "")
 
-        fun closeQuietly(closeable: Closeable) {
+        // API 17 exposes close() but its socket classes need not implement Closeable.
+        fun closeQuietly(socket: ServerSocket) {
             try {
-                closeable.close()
+                socket.close()
+            } catch (_: IOException) {
+                // Best-effort shutdown.
+            }
+        }
+
+        fun closeQuietly(socket: Socket) {
+            try {
+                socket.close()
             } catch (e: IOException) {
                 // 关闭时的错误没有意义。
             }

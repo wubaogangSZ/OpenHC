@@ -1,3 +1,4 @@
+//SZH            20261202-01        2026-12-02          验证助手分流和混音两种音量策略
 package io.github.gcbond.openhc.platform.media
 
 import io.github.gcbond.openhc.platform.media.AudioFocusPolicy.Change
@@ -396,19 +397,23 @@ class AudioFocusPolicyTest {
         assertEquals(listOf(Command.Volume(media, Level.NORMAL), Command.Abandon(call)), policy.releaseAll(), "连接结束才全部放掉")
     }
 
+    // Add By SZH 2026-12-02 20261202-01 验证助手分流和混音两种音量策略 Begin
+    /** 单独分流时压低音乐，超时恢复；混音时保持回答音量。 */
     @Test
     fun theVoiceAssistantDucksMediaUntilIdleOrExpiry() {
         val policy = AudioFocusPolicy(systemDucks = true)
         policy.granted(policy.phoneRequested(media, 0), 0)
-        assertEquals(listOf<Command>(Command.Volume(media, Level.DUCKED)), policy.assistantStateChanged(true, 1_000))
-        assertEquals(listOf<Command>(Command.Volume(media, Level.NORMAL)), policy.assistantStateChanged(false, 5_000))
-        policy.assistantStateChanged(true, 6_000)
+        assertEquals(emptyList(), policy.assistantStateChanged(true, 500, separate = false))
+        assertEquals(listOf<Command>(Command.Volume(media, Level.DUCKED)), policy.assistantStateChanged(true, 1_000, separate = true))
+        assertEquals(listOf<Command>(Command.Volume(media, Level.NORMAL)), policy.assistantStateChanged(false, 5_000, separate = true))
+        policy.assistantStateChanged(true, 6_000, separate = true)
         assertEquals(6_000 + AudioFocusPolicy.ASSISTANT_STATE_MAX_MILLIS, policy.nextDeadlineMillis)
         assertEquals(emptyList(), policy.onTick(35_999))
         assertEquals(listOf<Command>(Command.Volume(media, Level.NORMAL)), policy.onTick(36_000), "没报空闲也会自己恢复")
         // 通话静音比语音助手压低优先。
-        policy.assistantStateChanged(true, 40_000)
+        policy.assistantStateChanged(true, 40_000, separate = true)
         policy.callStateChanged(AudioFocusPolicy.CallPhase.RINGING, 40_100)
-        assertEquals(emptyList(), policy.assistantStateChanged(false, 40_200).filterIsInstance<Command.Volume>(), "通话中仍静音")
+        assertEquals(emptyList(), policy.assistantStateChanged(false, 40_200, separate = true).filterIsInstance<Command.Volume>(), "通话中仍静音")
     }
+    // Add By SZH 2026-12-02 20261202-01 验证助手分流和混音两种音量策略 End
 }

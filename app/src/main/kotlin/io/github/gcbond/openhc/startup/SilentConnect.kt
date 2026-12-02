@@ -37,7 +37,7 @@ internal class SilentBootWatch(
         val kind = if (BootStartPolicy.isFreshBoot(sinceBootMillis)) "系统刚启动" else "系统已运行 ${sinceBootMillis / 60_000} 分钟"
         route = SilentConnectPolicy.route(
             silent = true,
-            waitForCable = BootStart.waitForCable(app),
+            waitForCable = false,
             identityLoaded = IdentityLoader.load(app) is IdentityLoader.Result.Loaded,
             vpnGranted = VpnConsent.isGranted(app),
             wirelessPermissionsGranted = BootStart.wirelessPermissionsGranted(app),
@@ -47,7 +47,8 @@ internal class SilentBootWatch(
         if (route.opensUi) return openUi("后台等待缺前提（$route）")
         // 先记一笔：进程之后被收掉的话，设置页至少知道开机广播送到了。
         record(BootOutcome.PENDING)
-        if (route == BootRoute.SILENT_WIRED) startWired() else app.wireless.onSilentBoot()
+        if (route == BootRoute.SILENT_WIRED) return openUi("无线后台不可用")
+        app.wireless.onSilentBoot()
         startedAt = SystemClock.elapsedRealtime()
         handler.postDelayed(::check, SilentConnectPolicy.POLL_MS)
     }
@@ -65,14 +66,7 @@ internal class SilentBootWatch(
         when (result) {
             SilentCheck.PENDING -> handler.postDelayed(::check, SilentConnectPolicy.POLL_MS)
             SilentCheck.OPEN_UI -> openUi("后台等待没建立起来（${snapshotText()}）")
-            SilentCheck.WIRED_INSTEAD -> {
-                route = SilentConnectPolicy.wiredRoute(VpnConsent.isGranted(app))
-                if (route.opensUi) return openUi("用不了无线，改等插线也缺前提（$route）")
-                Log.i(BootStart.TAG, "开机静默连接：这台车机用不了无线，改在后台等插线")
-                startWired()
-                startedAt = SystemClock.elapsedRealtime()
-                handler.postDelayed(::check, SilentConnectPolicy.POLL_MS)
-            }
+            SilentCheck.WIRED_INSTEAD -> openUi("无线后台不可用，不等待有线")
             SilentCheck.WAITING, SilentCheck.STANDBY -> {
                 done = true
                 SilentConnectPolicy.outcome(route, result)?.let { record(it) }

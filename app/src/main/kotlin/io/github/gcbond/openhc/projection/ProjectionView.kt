@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color
+import android.os.Build
 import android.os.Looper
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -70,6 +71,7 @@ class ProjectionView @JvmOverloads constructor(
     private var videoWidth = 0
     private var videoHeight = 0
     private var barsHidden = false
+    private var legacyBars: SystemBars.LegacyState? = null
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -208,14 +210,25 @@ class ProjectionView @JvmOverloads constructor(
 
     private fun hideSystemBars() {
         val window = hostWindow() ?: return
-        SystemBars.hide(window, this, fullScreen)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT) {
+            val state = legacyBars ?: SystemBars.LegacyState(window).also { legacyBars = it }
+            state.hide(fullScreen)
+        } else {
+            SystemBars.hide(window, this, fullScreen)
+        }
         barsHidden = true
     }
 
     private fun restoreSystemBars() {
         if (!barsHidden) return
         barsHidden = false
-        hostWindow()?.let { SystemBars.show(it, this) }
+        val state = legacyBars
+        if (state != null) {
+            state.restore()
+            legacyBars = null
+        } else {
+            hostWindow()?.let { SystemBars.show(it, this) }
+        }
     }
 
     /** 所在 Activity 的窗口；不在 Activity 里（例如副屏 Presentation）时不处理系统栏。 */

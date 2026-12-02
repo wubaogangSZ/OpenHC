@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SZH            20261202-01        2026-12-02          首页有线连接文案 -->
 <resources>
-    <string name="app_name">OpenHC 局域网实验版</string>
-    <string name="home_tagline">开源的华为手机投屏接收端，装在车机上使用。与华为、比亚迪等公司无关。</string>
+    <string name="app_name">OpenHC</string>
+    <string name="action_exit_app">退出</string>
+    <string name="home_tagline">开源的华为手机投屏接收端，装在车机上使用。</string>
     <string name="home_version">版本 %1$s</string>
 
     <!-- 操作 -->
-    <string name="action_start">开始</string>
+    <!-- Add By SZH 2026-12-02 20261202-01 首页有线连接文案 Begin -->
+    <string name="action_start">开始有线连接</string>
+    <!-- Add By SZH 2026-12-02 20261202-01 首页有线连接文案 End -->
     <string name="action_stop">停止</string>
     <string name="action_settings">设置</string>
     <string name="action_back">返回</string>
@@ -34,7 +38,9 @@
     <string name="phase_replug">请拔线后重插</string>
 
     <!-- 阶段说明 -->
-    <string name="hint_idle">点「开始」，然后用数据线把华为手机插到车机的 USB 口。</string>
+    <!-- Add By SZH 2026-12-02 20261202-01 首页有线连接文案 Begin -->
+    <string name="hint_idle">点「开始有线连接」，可先插好手机，也可开始后再插线。</string>
+    <!-- Add By SZH 2026-12-02 20261202-01 首页有线连接文案 End -->
     <string name="hint_preparing">正在读取配置、准备监听…</string>
     <string name="hint_waiting_for_phone">用数据线把华为手机插到车机的 USB 口。手机保持解锁，并关闭 USB 调试。</string>
     <string name="hint_usb_debugging">手机开着 USB 调试时不响应车机。请在手机的「开发人员选项」里关闭「USB 调试」，关闭后会自动继续。</string>

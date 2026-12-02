@@ -175,6 +175,10 @@ sealed class WirelessSignal {
 
 /** 无线连接页看的状态。 */
 data class WirelessUiState(
+    val lastDirectFailure: Boolean = false,
+    val recoveringWifi: Boolean = false,
+    val recoveringRadio: Boolean = false,
+    val pendingRetry: Int? = null,
     val phase: WirelessPhase = WirelessPhase.IDLE,
     val step: WirelessStep? = null,
     /** 二维码内容；只在等扫码时有值。 */
@@ -240,6 +244,7 @@ object WirelessReducer {
 
     fun reduce(state: WirelessUiState, signal: WirelessSignal): WirelessUiState = when (signal) {
         is WirelessSignal.AttemptStarted -> WirelessUiState(
+            lastDirectFailure = state.lastDirectFailure,
             phase = WirelessPhase.PREPARING,
             attempt = signal.attempt,
             active = true,
@@ -273,6 +278,7 @@ object WirelessReducer {
         }
 
         is WirelessSignal.AttemptFinished -> WirelessUiState(
+            lastDirectFailure = state.lastDirectFailure,
             notice = if (signal.cause is WirelessEndCause.UserStop) null else WirelessNotice.Ended(signal.cause),
             attempt = state.attempt,
             autoHold = state.autoHold,
@@ -302,7 +308,7 @@ object WirelessReducer {
             // 热点开好了才会回协商应答：协商完直接发网络信息。
             is WirelessEvent.DataChannelNegotiated -> connecting(state, WirelessStep.SENDING_NETWORK)
             // 热点在握手、认证途中或协商之前开好，不打断当前这一步。
-            is WirelessEvent.WifiNetworkReady -> state
+            is WirelessEvent.WifiNetworkReady -> state.copy(lastDirectFailure = false)
             is WirelessEvent.ConnectionInfoSent -> connecting(state, WirelessStep.WAITING_PHONE_JOIN)
             is WirelessEvent.Ended -> stopping(state)
         }

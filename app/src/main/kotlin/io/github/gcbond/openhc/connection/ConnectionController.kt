@@ -245,6 +245,7 @@ class ConnectionController(context: Context) {
     // ---------------------------------------------------------------- 开始
 
     private fun onStartRequest(trigger: StartTrigger) {
+        if (!io.github.gcbond.openhc.BuildConfig.WIRED_PROJECTION_ENABLED) return
         val decision = StartPolicy.decide(trigger, connectionWanted || attempt != null, gateOpen())
         Log.i(TAG, "开始请求（$trigger）：$decision")
         when (decision) {
@@ -267,6 +268,8 @@ class ConnectionController(context: Context) {
     }
 
     private fun beginAttempt() {
+        if (!io.github.gcbond.openhc.BuildConfig.WIRED_PROJECTION_ENABLED) return
+        if ((app as? io.github.gcbond.openhc.OpenHcApp)?.explicitlyExited == true) return
         if (attempt != null) return
         val identity = when (val loaded = IdentityLoader.load(app)) {
             is IdentityLoader.Result.Loaded -> loaded.assets

@@ -1,3 +1,4 @@
+//SZH            20261202-01        2026-12-02          按手机语音分流情况调节媒体音量
 package io.github.gcbond.openhc.platform.media
 
 import android.content.Context
@@ -66,8 +67,12 @@ class AudioFocusController(context: Context, private val listener: Listener) : C
     /** 手机报通话状态（来电、通话中、挂断）。 */
     fun callStateChanged(phase: AudioFocusPolicy.CallPhase) = post { policy.callStateChanged(phase, now()) }
 
-    /** 手机报语音助手在用 / 空闲。 */
-    fun assistantStateChanged(active: Boolean) = post { policy.assistantStateChanged(active, now()) }
+    // Add By SZH 2026-12-02 20261202-01 按手机语音分流情况调节媒体音量 Begin
+    /** 将助手状态和手机是否单独传送助手声音一起交给焦点策略。 */
+    fun assistantStateChanged(active: Boolean, separate: Boolean) = post {
+        policy.assistantStateChanged(active, now(), separate)
+    }
+    // Add By SZH 2026-12-02 20261202-01 按手机语音分流情况调节媒体音量 End
 
     override fun close() {
         handler.post {

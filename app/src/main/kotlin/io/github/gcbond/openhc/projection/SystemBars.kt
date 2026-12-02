@@ -16,6 +16,27 @@ import androidx.core.view.WindowInsetsControllerCompat
  * 全屏、隐藏导航栏和粘性沉浸标志，效果相同。
  */
 internal object SystemBars {
+    internal class LegacyState(private val window: Window) {
+        private val fullscreen = WindowManager.LayoutParams.FLAG_FULLSCREEN
+        private val uiMask = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        private val originalFlag = window.attributes.flags and fullscreen
+        private val originalUi = window.decorView.systemUiVisibility and uiMask
+
+        fun hide(includeNavigation: Boolean) {
+            // API 16-18 predates sticky immersive mode. Keep the status bar hidden at window level.
+            window.addFlags(fullscreen)
+            val decor = window.decorView
+            val requested = if (includeNavigation) uiMask else View.SYSTEM_UI_FLAG_FULLSCREEN
+            decor.systemUiVisibility = (decor.systemUiVisibility and uiMask.inv()) or requested
+        }
+
+        fun restore() {
+            window.setFlags(originalFlag, fullscreen)
+            val decor = window.decorView
+            decor.systemUiVisibility = (decor.systemUiVisibility and uiMask.inv()) or originalUi
+        }
+    }
+
     private val BARS = WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
 
     /**

@@ -118,7 +118,7 @@ class WirelessHotspotFlowTest {
         }
     }
 
-    private class Harness {
+    private class Harness(direct: ((io.github.gcbond.openhc.platform.wifi.DirectGroupEvents) -> LocalHotspotHandle)? = null) {
         val hotspots = ArrayList<FakeHotspot>()
         val results = Results()
         val logs = ArrayList<String>()
@@ -126,6 +126,7 @@ class WirelessHotspotFlowTest {
             openRfcomm = { _, _, _ -> error("这些测试不开蓝牙") },
             dialRfcomm = { _, _, _, _ -> error("这些测试不开蓝牙") },
             startHotspot = { events -> FakeHotspot(events).also { hotspots += it } },
+            startDirect = direct,
             results = results,
             onEvent = { },
             log = { logs += it },
@@ -143,6 +144,27 @@ class WirelessHotspotFlowTest {
         frequencySource = source,
         security = HotspotSecurity.OK,
     )
+
+    @Test
+    fun directUsesGroupAndIgnoresLateCallbacks() {
+        lateinit var callbacks: io.github.gcbond.openhc.platform.wifi.DirectGroupEvents
+        var stopped = false
+        val h = Harness { events ->
+            callbacks = events
+            object : LocalHotspotHandle {
+                override fun start() = Unit
+                override fun stop() { stopped = true }
+            }
+        }
+        h.executor.execute(WirelessAction.StartWifiNetwork(7))
+        assertTrue(h.hotspots.isEmpty())
+        callbacks.onReady(io.github.gcbond.openhc.platform.wifi.DirectGroup("192.168.49.1", "DIRECT-ab", "02:12:34:56:78:9a", "test-only", 2412, "p2p0", io.github.gcbond.openhc.platform.wifi.DirectMacSource.INTERFACE, 2412))
+        assertEquals(io.github.gcbond.openhc.core.nearby.WifiMode.DIRECT, h.results.network!!.mode)
+        h.executor.execute(WirelessAction.StopWifiNetwork(7))
+        assertTrue(stopped)
+        callbacks.onLost("late")
+        assertEquals(listOf("ready 7"), h.results.lines)
+    }
 
     @Test
     fun hotspotIsStartedAndItsActualValuesGoBackToTheSession() {

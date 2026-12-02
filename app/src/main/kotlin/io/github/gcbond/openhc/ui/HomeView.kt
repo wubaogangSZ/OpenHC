@@ -1,3 +1,5 @@
+//SZH            20261202-02        2026-12-02          车机宽屏首页双栏等高
+//SZH            20261202-01        2026-12-02          首页并列展示有线和无线连接
 package io.github.gcbond.openhc.ui
 
 import android.content.Context
@@ -30,6 +32,9 @@ internal class HomeActions(
 /** 首页左栏「无线连接」上的操作。 */
 internal class WirelessActions(
     val onStart: () -> Unit,
+    val onQuickReconnect: (String) -> Unit,
+    val onRecoverBluetooth: () -> Unit,
+    val onRecoverDirect: () -> Unit,
     val onStop: () -> Unit,
     val onShowProjection: () -> Unit,
     val onOpenSettings: () -> Unit,
@@ -49,6 +54,16 @@ private const val QR_EXTRA_QUIET = 0.04f
  */
 internal class HomeView(context: Context) : ScrollView(context) {
 
+    // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 Begin
+    /** 1024 像素宽的横屏车机使用双栏，其余屏幕沿用原有宽度断点。 */
+    private val wide: Boolean
+        get() {
+            val screen = resources.displayMetrics
+            return screen.widthPixels >= context.dp(Dimens.WIDE_PAGE_MIN) ||
+                (screen.widthPixels == 1024 && screen.widthPixels > screen.heightPixels)
+        }
+    // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 End
+
     private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     init {
@@ -57,54 +72,83 @@ internal class HomeView(context: Context) : ScrollView(context) {
         addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
+    // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
+    /** 宽屏并排展示两种连接，窄屏将有线入口放在二维码上方。 */
+    // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
     fun render(
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
         wired: ConnectionUiState,
+        actions: HomeActions,
+        onShowWiredProjection: () -> Unit,
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
         wireless: WirelessUiState,
         identity: IdentityLoader.Result,
-        actions: HomeActions,
         wirelessActions: WirelessActions,
-        onShowProjection: () -> Unit,
         onOpenSettings: () -> Unit,
+        onExit: () -> Unit,
     ) {
         val prefs = WirelessPreferences(context)
         val identityLoaded = identity is IdentityLoader.Result.Loaded
         // 设置是在设置页里改的，回到首页时重新读，拿到的都是新值。
         val wirelessOff = prefs.wiredOnly && !wireless.active
-        val wide = resources.displayMetrics.widthPixels >= context.dp(Dimens.WIDE_PAGE_MIN)
         val compact = resources.displayMetrics.heightPixels < context.dp(Dimens.CompactHeight)
         val side = context.dp(if (wide) Dimens.PageSide else Dimens.PageSideNarrow)
 
         root.removeAllViews()
         root.setPadding(side, 0, side, 0)
 
-        root.addView(topBar(onOpenSettings))
+        root.addView(topBar(onOpenSettings, onExit))
         identityNotice(identity)?.let { root.addView(it) }
 
         val wirelessCard = wirelessCard(wireless, identityLoaded, wirelessOff, wirelessActions, compact)
-        val wiredCard = wiredCard(wired, identityLoaded, actions, onShowProjection, compact)
-
-        if (wide) {
-            val columns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            columns.addView(
-                wirelessCard,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f),
-            )
-            columns.addView(View(context), LinearLayout.LayoutParams(context.dp(24f), 1))
-            columns.addView(
-                wiredCard,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-            )
-            root.addView(columns, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = context.dp(8f)
-            })
-        } else {
-            root.addView(wirelessCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = context.dp(8f)
-            })
-            root.addView(wiredCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = context.dp(12f)
+        val qr = wireless.qrCode.takeIf { wireless.phase == WirelessPhase.WAITING_FOR_SCAN }
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
+        val gap = context.dp(12f)
+        val pageWidth = resources.displayMetrics.widthPixels - side * 2
+        val wirelessWidth = if (wide) (pageWidth - gap) * 3 / 5 else pageWidth
+        val wiredWidth = if (wide) pageWidth - gap - wirelessWidth else pageWidth
+        val available = wirelessWidth - context.dp(32f)
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
+        val qrSize = if (wide) minOf(context.dp(336f), (available - context.dp(24f)) * 2 / 5,
+            (resources.displayMetrics.heightPixels - context.dp(164f)).coerceAtLeast(context.dp(110f)))
+        else minOf(available, context.dp(QrPinLayout.MAX_QR))
+        val panel = LinearLayout(context).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            if (wide) minimumHeight = qrSize
+            addView(wirelessCard, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
+        }
+        if (qr != null) {
+            val qrPanel = context.column().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(ImageView(context).apply {
+                    contentDescription = "无线连接二维码"
+                    setBackgroundColor(android.graphics.Color.WHITE)
+                    setImageBitmap(QrCodes.bitmap(qr, qrSize))
+                    (drawable as? android.graphics.drawable.BitmapDrawable)?.paint?.isFilterBitmap = false
+                }, LinearLayout.LayoutParams(qrSize, qrSize))
+            }
+            panel.addView(qrPanel, LinearLayout.LayoutParams(if (wide) -2 else -1, -2).apply {
+                if (wide) leftMargin = context.dp(24f) else topMargin = context.dp(12f)
             })
         }
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
+        val wirelessPanel = cardBox(context, panel)
+        val wiredPanel = wiredCard(wired, identityLoaded, actions, onShowWiredProjection, compact,
+            (wiredWidth - context.dp(32f)) / resources.displayMetrics.density)
+        val cards = LinearLayout(context).apply {
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 Begin
+            // 横排以较高卡片撑开整行，再由 LinearLayout 把两张卡片量到同高。
+            val cardHeight = if (wide) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            addView(if (wide) wirelessPanel else wiredPanel, LinearLayout.LayoutParams(wirelessWidth, cardHeight))
+            addView(if (wide) wiredPanel else wirelessPanel, LinearLayout.LayoutParams(wiredWidth, cardHeight).apply {
+                if (wide) leftMargin = gap else topMargin = gap
+            })
+            // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 End
+        }
+        root.addView(cards, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8f) })
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
 
         root.addView(footer(prefs, compact), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = context.dp(12f)
@@ -113,13 +157,14 @@ internal class HomeView(context: Context) : ScrollView(context) {
     }
 
     /** 顶栏：左边应用名，右上「设置」。 */
-    private fun topBar(onOpenSettings: () -> Unit): View {
+    private fun topBar(onOpenSettings: () -> Unit, onExit: () -> Unit): View {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         row.addView(pageTitle(context, context.getString(R.string.app_name)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(topBarButton(context, context.getString(R.string.action_settings), onOpenSettings))
+        row.addView(topBarButton(context, context.getString(R.string.action_exit_app), onExit))
         return row
     }
 
@@ -157,7 +202,6 @@ internal class HomeView(context: Context) : ScrollView(context) {
         actions: WirelessActions,
         compact: Boolean,
     ): View {
-        val qr = state.qrCode.takeIf { state.phase == WirelessPhase.WAITING_FOR_SCAN }
         val problem = !wirelessOff && state.notice != null
         val status = if (wirelessOff) context.getString(R.string.home_wireless_off_title) else wirelessPhaseTitle(context, state)
 
@@ -171,12 +215,8 @@ internal class HomeView(context: Context) : ScrollView(context) {
         )
         inner.addView(View(context), LinearLayout.LayoutParams(1, context.dp(6f)))
 
-        if (qr != null) {
-            scanContent(inner, state, qr, actions, compact)
-        } else {
-            statusContent(inner, state, identityLoaded, wirelessOff, actions, compact)
-        }
-        return cardBox(context, inner)
+        statusContent(inner, state, identityLoaded, wirelessOff, actions, compact)
+        return inner
     }
 
     /** 等扫码：说明、二维码、连接码、地址提示、底部状态和「停止」。 */
@@ -196,8 +236,12 @@ internal class HomeView(context: Context) : ScrollView(context) {
         }
         // 二维码按卡片宽度算，最大 260dp。
         val screenWidth = resources.displayMetrics.widthPixels
-        val side = context.dp(if (screenWidth >= context.dp(Dimens.WIDE_PAGE_MIN)) Dimens.PageSide else Dimens.PageSideNarrow)
-        val available = if (screenWidth >= context.dp(Dimens.WIDE_PAGE_MIN)) {
+        // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 Begin
+        val side = context.dp(if (wide) Dimens.PageSide else Dimens.PageSideNarrow)
+        // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 End
+        // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 Begin
+        val available = if (wide) {
+        // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 End
             ((screenWidth - side * 2 - context.dp(24f)) * 0.615f).toInt()
         } else {
             screenWidth - side * 2 - context.dp(32f)
@@ -280,8 +324,17 @@ internal class HomeView(context: Context) : ScrollView(context) {
         actions: WirelessActions,
         compact: Boolean,
     ) {
-        val message = if (wirelessOff) {
+        val prefs = WirelessPreferences(context)
+        val message = if (state.recoveringWifi) {
+            "正在恢复车机 Wi-Fi，蓝牙保持开启"
+        } else if (prefs.directGroup && state.step == io.github.gcbond.openhc.wireless.WirelessStep.NEGOTIATING_WIFI) {
+            "蓝牙已认证，正在准备 Wi-Fi 直连"
+        } else if (wirelessOff) {
             context.getString(R.string.home_wireless_off_note)
+        } else if (state.recoveringRadio) {
+            context.getString(R.string.bluetooth_recovering)
+        } else if (state.pendingRetry != null) {
+            context.getString(R.string.wireless_retry_pending, io.github.gcbond.openhc.wireless.FailureRetry.DELAY_MS / 1000, state.pendingRetry, io.github.gcbond.openhc.wireless.FailureRetry.LIMIT)
         } else {
             wirelessHint(context, state)
         }
@@ -299,22 +352,26 @@ internal class HomeView(context: Context) : ScrollView(context) {
             )
         }
         if (!wirelessOff) {
-            inner.addView(rowDescription(context, context.getString(R.string.wireless_network_line)).apply {
+            val mode = when { prefs.directGroup -> "Wi-Fi 直连"; prefs.sharedLan -> "第三方局域网"; else -> "车机热点" }
+            inner.addView(rowDescription(context, "当前方式：$mode").apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
+            if (prefs.directGroup && state.lastDirectFailure && !state.recoveringWifi && !state.recoveringRadio &&
+                state.phase in listOf(WirelessPhase.IDLE, WirelessPhase.WAITING_FOR_SCAN)) {
+                inner.addView(rowDescription(context, "上次：蓝牙已认证，Wi-Fi 直连建组失败", warn = true).apply { gravity = Gravity.CENTER })
+                if (android.os.Build.VERSION.SDK_INT < 29) inner.addView(actionButton(context, "恢复 Wi-Fi 直连", actions.onRecoverDirect),
+                    LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            }
         }
         state.pinCode?.let { pin ->
-            val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density) - 64f
-            val (box, gap) = QrPinLayout.pinRow(
-                widthDp,
-                pin.length,
-                if (compact) QrPinLayout.PIN_BOX_COMPACT else QrPinLayout.PIN_BOX,
-            )
-            if (box > 0f) {
-                inner.addView(pinBoxes(context, pin, box, gap), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = context.dp(16f)
-                })
-            }
+            inner.addView(rowDescription(context, "连接码").apply {
+                gravity = Gravity.CENTER
+                setPadding(0, context.dp(16f), 0, 0)
+            })
+            inner.addView(context.textView(pin, sizeSp = if (compact) 26f else 32f, bold = true).apply {
+                gravity = Gravity.CENTER
+                typeface = android.graphics.Typeface.MONOSPACE
+            })
         }
         if (state.addressMismatch && state.phase != WirelessPhase.IDLE) {
             inner.addView(rowDescription(context, context.getString(R.string.wireless_warning_manual_address), warn = true))
@@ -338,6 +395,9 @@ internal class HomeView(context: Context) : ScrollView(context) {
         )
     }
 
+    // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
+    /** 按当前状态展示可用的无线操作，同一行均分宽度。 */
+    // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
     private fun wirelessButtons(
         state: WirelessUiState,
         identityLoaded: Boolean,
@@ -348,15 +408,25 @@ internal class HomeView(context: Context) : ScrollView(context) {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
+        /** 按钮可随文字增高，兼容窄屏和大字体。 */
         fun add(text: String, primary: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
             row.addView(
-                pillButton(context, text, primary = primary, enabled = enabled, onClick = onClick),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (row.childCount > 0) leftMargin = context.dp(12f)
+                pillButton(context, text, primary = primary, enabled = enabled, onClick = onClick).apply {
+                    minimumHeight = context.dp(48f)
+                    setPadding(context.dp(4f), context.dp(4f), context.dp(4f), context.dp(4f))
+                },
+                LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (row.childCount > 0) leftMargin = context.dp(6f)
                 },
             )
         }
-        if (state.phase != WirelessPhase.IDLE) {
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
+        if (!wirelessOff && !state.recoveringRadio && !state.recoveringWifi && state.pendingRetry == null && android.os.Build.VERSION.SDK_INT < 33 &&
+            (state.phase == WirelessPhase.IDLE || (state.phase == WirelessPhase.WAITING_FOR_SCAN && state.qrCode != null))) {
+            add(context.getString(R.string.bluetooth_recover_short), primary = false, onClick = actions.onRecoverBluetooth)
+        }
+        if (state.phase != WirelessPhase.IDLE || state.pendingRetry != null || state.recoveringRadio || state.recoveringWifi) {
             if (state.phase == WirelessPhase.PROJECTING) {
                 add(context.getString(R.string.action_show_projection), primary = true, onClick = actions.onShowProjection)
             }
@@ -390,7 +460,15 @@ internal class HomeView(context: Context) : ScrollView(context) {
                 add(context.getString(R.string.wireless_action_open_settings), primary = true, onClick = actions.onOpenSettings)
             is io.github.gcbond.openhc.wireless.WirelessNotice.TrustStoreCorrupt ->
                 add(context.getString(R.string.action_reset_trust), primary = true, onClick = actions.onResetTrustStore)
-            else -> add(start, primary = true, enabled = identityLoaded, onClick = actions.onStart)
+            else -> {
+                val last = WirelessPreferences(context).lastPhone
+                add(start, primary = last == null, enabled = identityLoaded, onClick = actions.onStart)
+                if (last != null) {
+                    add(context.getString(R.string.wireless_quick_reconnect), primary = true, enabled = identityLoaded) {
+                        actions.onQuickReconnect(last)
+                    }
+                }
+            }
         }
         return row
     }
@@ -402,7 +480,23 @@ internal class HomeView(context: Context) : ScrollView(context) {
         actions: HomeActions,
         onShowProjection: () -> Unit,
         compact: Boolean,
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
+        widthDp: Float,
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
     ): View {
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
+        // 窄屏把空闲入口压成一行，扫码时也能直接点有线。
+        // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 Begin
+        if (!wide && state.phase == Phase.IDLE && state.notice == null) {
+        // Add By SZH 2026-12-02 20261202-02 车机宽屏首页双栏等高 End
+            val row = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(cardHeading(context, context.getString(R.string.home_wired_title)), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(pillButton(context, context.getString(R.string.action_start), enabled = identityLoaded, onClick = actions.onStart))
+            }
+            return cardBox(context, row)
+        }
+        // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
         val warning = state.phase == Phase.USB_DEBUGGING_ON || state.phase == Phase.REPLUG_REQUIRED ||
             state.step == Step.PHONE_SWITCH_SLOW
         val inner = context.column()
@@ -422,7 +516,6 @@ internal class HomeView(context: Context) : ScrollView(context) {
         )
         val pin = state.pinCode
         if (state.phase == Phase.PAIRING && pin != null) {
-            val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density) - 64f
             val (box, gap) = QrPinLayout.pinRow(
                 widthDp,
                 pin.length,
@@ -480,7 +573,9 @@ internal class HomeView(context: Context) : ScrollView(context) {
         val mode = if (prefs.wiredOnly) {
             context.getString(R.string.home_mode_wired_only)
         } else {
+            // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 Begin
             val parts = mutableListOf(context.getString(R.string.home_mode_both))
+            // Add By SZH 2026-12-02 20261202-01 首页并列展示有线和无线连接 End
             if (prefs.connectOnBluetooth) parts += context.getString(R.string.home_mode_connect_on_bt)
             parts.joinToString(" · ")
         }

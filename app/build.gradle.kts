@@ -1,3 +1,4 @@
+//SZH            20261202-01        2026-12-02          启用车机有线投屏
 import java.util.Properties
 
 plugins {
@@ -40,6 +41,9 @@ android {
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
+        // Add By SZH 2026-12-02 20261202-01 启用车机有线投屏 Begin
+        buildConfigField("boolean", "WIRED_PROJECTION_ENABLED", "true")
+        // Add By SZH 2026-12-02 20261202-01 启用车机有线投屏 End
         applicationId = "io.github.gcbond.openhc.lan"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()

@@ -125,18 +125,6 @@
             授权框也带「默认使用」勾选框；勾过以后系统直接授权并拉起 MainActivity。停用时系统不认本应用能处理手机，
             插线不拉起，框里也没有「默认使用」。
         -->
-        <activity-alias
-            android:name=".UsbAttachAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
-            </intent-filter>
-            <meta-data
-                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
-                android:resource="@xml/usb_device_filter" />
-        </activity-alias>
 
         <!-- 开机自动打开（设置里的开关启停它，默认停用）：开机广播只有系统能发。 -->
         <receiver

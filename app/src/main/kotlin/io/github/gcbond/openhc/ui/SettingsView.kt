@@ -246,6 +246,12 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
             rebuild()
         }
 
+        rows += switchRow(context, context.getString(R.string.settings_daylight_brightness),
+            context.getString(R.string.settings_daylight_brightness_hint), settings.daylightBrightness) {
+            settings.daylightBrightness = it
+            rebuild()
+        }
+
         return settingsGroup(context, context.getString(R.string.settings_group_picture), rows)
     }
 
@@ -313,18 +319,6 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
         val wirelessPrefs = WirelessPreferences(context)
         val rows = mutableListOf<View>()
 
-        // 只用数据线连接。
-        rows += switchRow(
-            context = context,
-            title = context.getString(R.string.settings_wireless_wired_only),
-            description = context.getString(R.string.settings_wireless_wired_only_hint),
-            checked = wirelessPrefs.wiredOnly,
-        ) { value ->
-            wirelessPrefs.wiredOnly = value
-            (context.applicationContext as? io.github.gcbond.openhc.OpenHcApp)?.wireless?.onWiredOnlyChanged()
-            rebuild()
-        }
-
         // 车机蓝牙地址。
         rows += bluetoothAddressRow(settings, systemBluetoothAddress, onReadCandidates, rebuild)
 
@@ -338,19 +332,6 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
             context.getString(R.string.settings_le_pair_hint),
             actionButton(context, context.getString(R.string.settings_le_pair_value)) { openLePairingDialog() },
         )
-
-        // 插线时不再弹窗。
-        rows += switchRow(
-            context = context,
-            title = context.getString(R.string.settings_usb_auto),
-            description = context.getString(
-                if (UsbAutoConnect.isEnabled(context)) R.string.settings_usb_auto_hint_on else R.string.settings_usb_auto_hint_off,
-            ),
-            checked = UsbAutoConnect.isEnabled(context),
-        ) { value ->
-            UsbAutoConnect.setEnabled(context, value)
-            rebuild()
-        }
 
         // 退出后恢复车机 WiFi。
         val netPrefs = WirelessNetworkPreferences(context)
@@ -387,7 +368,24 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
             }
         }
         val lan = wirelessPrefs.sharedLan
-        inner.addView(switchRow(context, "共用第三方 Wi-Fi（局域网实验）", "两端先连接同一受信任的 WPA2 网络；配对后将网络信息发送给手机。", lan) {
+        inner.addView(switchRow(context, "Wi-Fi 直连（实验）", "车机与手机直接组网，不使用车机热点或第三方 Wi-Fi；下次连接生效。", wirelessPrefs.directGroup) {
+            wirelessPrefs.directGroup = it
+            rebuild()
+        })
+        if (wirelessPrefs.directGroup) {
+            val labels = (0..13).map { if (it == 0) "自动（不估算）" else "信道 $it · ${io.github.gcbond.openhc.core.nearby.WifiChannels.frequencyOf(it)} MHz" }.toTypedArray()
+            inner.addView(actionButton(context, "频率读不到时：${labels[wirelessPrefs.directTestChannel]}") {
+                android.app.AlertDialog.Builder(context).setTitle("直连测试：仅上报信道，不改变实际信道")
+                    .setSingleChoiceItems(labels, wirelessPrefs.directTestChannel) { dialog, which ->
+                        wirelessPrefs.directTestChannel = which
+                        dialog.dismiss()
+                        rebuild()
+                    }.setNegativeButton("取消", null).show()
+            })
+            return inner
+        }
+        inner.addView(switchRow(context, "使用局域网模式", if (lan) "已选：共用第三方 Wi-Fi。关闭后恢复 OpenHC 自动开热点。" else if (enabled) "已选：使用手动开启的车机热点。" else "已选：OpenHC 自动开热点。开启后使用第三方 Wi-Fi。", lan) {
+            if (!it) wirelessPrefs.carHotspot = false
             wirelessPrefs.sharedLan = it
             rebuild()
         })
@@ -401,9 +399,12 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
         )
 
         if (enabled || lan) {
+            val savedName = wirelessPrefs.carHotspotName
+            val currentName = if (lan) io.github.gcbond.openhc.platform.wifi.CarHotspot.currentSsid(context) else null
+            val sameNetwork = currentName == null || currentName == savedName
             val nameInput = EditText(context).apply {
                 hint = context.getString(R.string.settings_car_hotspot_name)
-                setText(wirelessPrefs.carHotspotName)
+                setText(currentName ?: savedName)
                 inputType = InputType.TYPE_CLASS_TEXT
                 setSingleLine(true)
                 setTextColor(Palette.Text)
@@ -411,7 +412,7 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
             }
             val passwordInput = EditText(context).apply {
                 hint = context.getString(R.string.settings_car_hotspot_password)
-                setText(wirelessPrefs.carHotspotPassword)
+                if (sameNetwork) setText(wirelessPrefs.carHotspotPassword)
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setSingleLine(true)
                 setTextColor(Palette.Text)
@@ -428,11 +429,20 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
             val phoneIp = EditText(context).apply {
                 hint = "手机在此 Wi-Fi 的 IPv4（不是路由器地址）"
                 setSingleLine(true)
-                setText(wirelessPrefs.lanPhoneIp)
+                if (sameNetwork) setText(wirelessPrefs.lanPhoneIp)
             }
             if (lan) {
                 inner.addView(phoneIp)
-                inner.addView(actionButton(context, "测试局域网互通") { LanReachability.show(context) })
+                inner.addView(actionButton(context, "使用当前 Wi-Fi") {
+                    val current = io.github.gcbond.openhc.platform.wifi.CarHotspot.currentSsid(context)
+                    if (current == null) nameInput.error = "无法读取当前 Wi-Fi 名称"
+                    else if (current != nameInput.text.toString()) {
+                        nameInput.setText(current)
+                        passwordInput.setText("")
+                        phoneIp.setText("")
+                    }
+                })
+                inner.addView(actionButton(context, "测试局域网互通") { LanReachability.show(context) { phoneIp.setText(it) } })
             }
             saveRow.addView(actionButton(context, context.getString(R.string.settings_car_hotspot_save)) {
                 val name = nameInput.text.toString().trim()
@@ -460,10 +470,10 @@ internal class SettingsView(context: Context) : LinearLayout(context) {
             inner.addView(
                 switchRow(
                     context,
-                    context.getString(R.string.settings_car_hotspot_5g),
+                    if (lan) "无法读取第三方热点频率时按 5 GHz 估算（关闭为 2.4 GHz）" else context.getString(R.string.settings_car_hotspot_5g),
                     null,
-                    wirelessPrefs.carHotspotFiveGhz,
-                ) { value -> wirelessPrefs.carHotspotFiveGhz = value },
+                    if (lan) wirelessPrefs.lanFallbackFiveGhz else wirelessPrefs.carHotspotFiveGhz,
+                ) { value -> if (lan) wirelessPrefs.lanFallbackFiveGhz = value else wirelessPrefs.carHotspotFiveGhz = value },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = context.dp(6f)
                 },

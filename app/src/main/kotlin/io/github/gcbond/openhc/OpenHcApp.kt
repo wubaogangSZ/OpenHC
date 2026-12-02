@@ -1,3 +1,4 @@
+//SZH            20261202-01        2026-12-02          恢复有线与无线回连互斥
 package io.github.gcbond.openhc
 
 import android.app.Application
@@ -11,6 +12,16 @@ import io.github.gcbond.openhc.wireless.LePairingNames
 import io.github.gcbond.openhc.wireless.WirelessController
 
 class OpenHcApp : Application() {
+    private val sessionPrefs by lazy { getSharedPreferences("session_control", MODE_PRIVATE) }
+    internal var explicitlyExited: Boolean
+        get() = sessionPrefs.getBoolean("exited", false)
+        set(value) { sessionPrefs.edit().putBoolean("exited", value).apply() }
+
+    internal fun exitSession() {
+        explicitlyExited = true
+        wireless.stop(forExit = true)
+        connection.stop()
+    }
 
     /**
      * 安卓 4.1～4.4 要先装 MultiDex 才能加载第二个 dex（方法数超过 64K）。
@@ -27,14 +38,15 @@ class OpenHcApp : Application() {
     private val wirelessLazy = lazy {
         WirelessController(
             this,
+            // Add By SZH 2026-12-02 20261202-01 恢复有线与无线回连互斥 Begin
             wiredActive = { connection.state.value.active },
-            // 有线在准备或等插线、车机上又没插着手机：只是在等插线，认识的手机蓝牙连上时让给无线。
             wiredWaitingForPhone = {
                 connection.state.value.phase in WIRED_WAITING_PHASES && !BootStart.phonePlugged(this)
             },
             stopWiredWaiting = { connection.stop() },
             resumeWiredWaiting = { connection.start() },
             phoneOnCable = { BootStart.phonePlugged(this) },
+            // Add By SZH 2026-12-02 20261202-01 恢复有线与无线回连互斥 End
         ).also { controller ->
             controller.addHostListener { surfacer.onStateChanged() }
         }
@@ -54,6 +66,12 @@ class OpenHcApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (!sessionPrefs.getBoolean("wireless_only_boot_v1", false)) {
+            BootStart.setEnabled(this, true)
+            BootStart.setSilent(this, false)
+            io.github.gcbond.openhc.settings.WirelessPreferences(this).connectOnBluetooth = true
+            sessionPrefs.edit().putBoolean("wireless_only_boot_v1", true).apply()
+        }
         // 诊断日志要尽早初始化：后面各层的连接日志都往这个文件里写。
         DiagnosticLog.init(this)
         io.github.gcbond.openhc.settings.CrashEvidence.install(filesDir) { DiagnosticLog.log("OpenHC-Crash", it) }

@@ -67,6 +67,7 @@ internal class WirelessPlatformExecutor(
     /** 车机主动连手机（车机主动回连）：[channel] 不为 null 时先按通道号直连，否则按 [uuid] 查 SDP。 */
     private val dialRfcomm: (address: String, uuid: UUID, channel: Int?, events: RfcommClient.Events) -> RfcommEndpoint,
     private val startHotspot: (LocalHotspotEvents) -> LocalHotspotHandle,
+    private val startDirect: ((io.github.gcbond.openhc.platform.wifi.DirectGroupEvents) -> LocalHotspotHandle)? = null,
     private val results: WirelessResults,
     private val onEvent: (WirelessEvent) -> Unit,
     private val log: (String) -> Unit,
@@ -95,11 +96,11 @@ internal class WirelessPlatformExecutor(
             is WirelessEvent -> {
                 if (output is WirelessEvent.ConnectionInfoSent) {
                     log(
-                        "连接串已发给手机（端口 ${output.port}），等手机连上车机热点（以手机连上 TCP 端口为准，热点看不到终端列表）" +
+                        "${if (startDirect != null) "直连组" else if (readyHotspot?.existingPhoneIp != null) "共享局域网" else "车机热点"}参数已发给手机，等待手机连接车机 TCP 端口 ${output.port}" +
                             "（手机报的 MAC ${MacText.mask(output.phoneMac)}）",
                     )
                     val hotspot = readyHotspot
-                    log(
+                    if (startDirect == null) log(
                         "连接串端口后一段填信道号 ${output.channel}：按报给手机的频率 ${hotspot?.frequencyMhz ?: "?"} MHz 换算，" +
                             "频率来源：${hotspot?.frequencySource?.label ?: "未知"}",
                     )
@@ -267,16 +268,22 @@ internal class WirelessPlatformExecutor(
                 results.onClosed(id)
             }
         }
-        val handle = startHotspot(events)
+        val handle = startDirect?.invoke(object : io.github.gcbond.openhc.platform.wifi.DirectGroupEvents {
+            override fun onReady(group: io.github.gcbond.openhc.platform.wifi.DirectGroup) = ifHotspot(id) {
+                results.onWifiNetworkReady(id, WifiNetwork(group.localIp, group.networkName, group.ownerMac, group.passphrase, group.frequencyMhz, io.github.gcbond.openhc.core.nearby.WifiMode.DIRECT))
+            }
+            override fun onFailed(message: String) = events.onFailed(message)
+            override fun onLost(message: String) = events.onLost(message)
+        }) ?: startHotspot(events)
         synchronized(lock) { if (!closed) hotspots[id] = handle }
         if (isClosed()) return handle.stop()
-        log("开始开热点（手机已经认证通过）")
+        log("认证已通过，开始准备投屏网络")
         handle.start()
     }
 
     private fun stopHotspot(id: Int) {
         val handle = synchronized(lock) { hotspots.remove(id) } ?: return
-        log("关掉热点")
+        log(if (startDirect == null) "关掉热点" else "拆掉直连组")
         handle.stop()
     }
 

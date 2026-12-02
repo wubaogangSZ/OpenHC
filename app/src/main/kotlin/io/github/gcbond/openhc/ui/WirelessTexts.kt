@@ -168,6 +168,7 @@ internal fun wirelessAutoHoldText(context: Context, hold: AutoHold): String? = w
     AutoHold.WIRED_ONLY -> context.getString(R.string.wireless_auto_hold_wired_only)
     AutoHold.DISABLED -> null
     AutoHold.PAUSED_BY_USER -> context.getString(R.string.wireless_auto_hold_paused)
+    AutoHold.WAITING_PHONE_LINK -> context.getString(R.string.wireless_waiting_phone_link)
     AutoHold.WIRED_ACTIVE -> context.getString(R.string.wireless_auto_hold_wired)
     AutoHold.HOTSPOT_UNSUPPORTED -> context.getString(R.string.wireless_auto_hold_hotspot_unsupported)
     AutoHold.IDENTITY_MISSING -> context.getString(R.string.wireless_auto_hold_identity)

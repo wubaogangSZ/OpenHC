@@ -17,6 +17,13 @@
 
     <!-- 阶段 -->
     <string name="wireless_phase_idle">未开始</string>
+    <string name="bluetooth_recover">恢复蓝牙连接</string>
+    <string name="bluetooth_recover_short">恢复蓝牙</string>
+    <string name="bluetooth_recovering">正在重启车机蓝牙</string>
+    <string name="bluetooth_recover_confirm">将短暂断开车机蓝牙设备并中断蓝牙音乐。请确认没有通话。恢复后显示新二维码，不删除配对。</string>
+    <string name="wireless_waiting_phone_link">等待最近投屏手机连接车机蓝牙</string>
+    <string name="wireless_quick_reconnect">快速重连</string>
+    <string name="wireless_retry_pending">%1$d 秒后重试 %2$d/%3$d</string>
     <string name="wireless_phase_preparing">正在准备</string>
     <string name="wireless_phase_scan">请用手机扫码</string>
     <string name="wireless_phase_connecting">正在连接</string>
@@ -24,9 +31,9 @@
     <string name="wireless_phase_stopping">正在断开</string>
 
     <!-- 阶段说明 -->
-    <string name="wireless_hint_idle">点「开始无线连接」，屏幕上会出现二维码，用华为手机扫码即可连接。</string>
+    <string name="wireless_hint_idle">扫码就绪后会自动显示二维码，也可点「开始无线连接」。</string>
     <string name="wireless_hint_preparing">正在打开蓝牙监听…</string>
-    <string name="wireless_hint_scan">用华为手机扫描下面的二维码。第一次连接这台车机需要扫码配对，连接码已经包含在二维码里。</string>
+    <string name="wireless_hint_scan">用华为手机扫描本页的无线连接二维码。</string>
     <string name="wireless_hint_bt_handshake">手机已经通过蓝牙连上，正在握手…</string>
     <string name="wireless_hint_waiting_auth">握手完成，等待手机发起认证…</string>
     <string name="wireless_hint_auth_pairing">第一次连接这台车机，正在配对…</string>

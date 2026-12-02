@@ -16,12 +16,12 @@
     <string name="settings_car_hotspot_saved">已保存</string>
 
     <!-- 首页无线卡片 -->
-    <string name="wireless_network_line">无线方式：车机开热点。手机连上来时，车机原来连着的 WiFi 会断开。</string>
-    <string name="wireless_hint_negotiating_hotspot">认证成功，车机正在开热点，和手机商量 WiFi…</string>
-    <string name="wireless_hint_sending_hotspot">车机热点已打开，正在把热点信息发给手机…</string>
-    <string name="wireless_hint_waiting_join_hotspot">等手机连上车机热点…（手机开着热点的话会被关掉）</string>
-    <string name="wireless_end_step_hotspot">车机开热点失败（%1$s）。安卓 8～12 的车机要打开系统定位开关；车机开着个人热点时先关掉。</string>
-    <string name="wireless_end_step_join_hotspot">手机没能连上车机热点（%1$s）。可以重新开始再试一次。</string>
+    <string name="wireless_network_line">扫码完成蓝牙配对后，通过所选 Wi-Fi 网络投屏。</string>
+    <string name="wireless_hint_negotiating_hotspot">认证成功，正在准备投屏网络并与手机协商…</string>
+    <string name="wireless_hint_sending_hotspot">网络配置已就绪，正在向手机发送参数…</string>
+    <string name="wireless_hint_waiting_join_hotspot">网络参数已发送，等待手机连接车机的投屏端口…</string>
+    <string name="wireless_end_step_hotspot">投屏网络准备失败（%1$s）</string>
+    <string name="wireless_end_step_join_hotspot">未建立投屏网络连接（%1$s）。</string>
 
     <!-- 退出后恢复车机 WiFi：应用打不开 WiFi 时的提示 -->
     <string name="wireless_restore_title">车机 WiFi 还关着</string>

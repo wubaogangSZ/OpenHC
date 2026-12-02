@@ -16,8 +16,8 @@ internal object LanHttpProbe {
         }
         while (true) {
             server.soTimeout = remaining()
-            server.accept().use { client ->
-                try {
+            val client = server.accept()
+            try {
                     val input = client.getInputStream().buffered()
                     val bytes = ByteArrayOutputStream()
                     var tail = 0
@@ -33,9 +33,10 @@ internal object LanHttpProbe {
                         client.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 13\r\nConnection: close\r\n\r\nOpenHC LAN OK".toByteArray(Charsets.US_ASCII))
                         return client.inetAddress.hostAddress!!
                     }
-                } catch (_: IOException) {
-                    // Browsers may open and abandon a speculative socket before sending the real GET.
-                }
+            } catch (_: IOException) {
+                // Browsers may open and abandon a speculative socket before sending the real GET.
+            } finally {
+                client.close()
             }
         }
     }

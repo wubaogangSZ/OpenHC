@@ -41,5 +41,6 @@ object WirelessNetworkPlan {
     fun usesLegacyHotspot(sdkInt: Int): Boolean = sdkInt in LEGACY_HOTSPOT_MIN_SDK until HOTSPOT_MIN_SDK
 
     /** 各步时限：开热点的时限放宽到 [HOTSPOT_NETWORK_START_MILLIS]，其余用会话的默认值。 */
-    fun timeouts(): WirelessTimeouts = WirelessTimeouts(networkStartMillis = HOTSPOT_NETWORK_START_MILLIS)
+    fun timeouts(direct: Boolean = false): WirelessTimeouts = WirelessTimeouts(networkStartMillis =
+        if (direct) 45_000L else HOTSPOT_NETWORK_START_MILLIS)
 }

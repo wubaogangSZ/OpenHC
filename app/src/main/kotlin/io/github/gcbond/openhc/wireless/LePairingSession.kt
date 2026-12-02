@@ -68,6 +68,7 @@ internal class LePairingSession(context: Context) {
     fun start() {
         if (started || closed) return
         started = true
+        if (Build.VERSION.SDK_INT < 21) return fail(LePairingFailure.ADVERTISING_UNSUPPORTED)
         // 上次没改回去的不在这里先改回：改名是异步的，刚发出改回、马上又读名称会读到旧值。直接按记录处理
         // （名称还是临时名称就沿用记着的原名称，见 LePairingRules.planName），结束时一并改回。
         LePairingNames.active?.close("又开了一次")

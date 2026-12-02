@@ -1,3 +1,4 @@
+//SZH            20261202-01        2026-12-02          验证扫码等待与有线连接互斥
 package io.github.gcbond.openhc.wireless
 
 import io.github.gcbond.openhc.core.session.WirelessEvent
@@ -168,7 +169,12 @@ class ReconnectPolicyTest {
         assertTrue(ReconnectPolicy.blocksWired(connected))
         // 车机主动回连（不是在等手机）：在拨就挡。
         assertTrue(ReconnectPolicy.blocksWired(run(WirelessSignal.AttemptStarted(2))))
-        // 用户点开始的扫码连接照旧挡。
-        assertTrue(ReconnectPolicy.blocksWired(run(WirelessSignal.AttemptStarted(3), WirelessSignal.Wireless(WirelessEvent.PairingReady(qr, "135790")))))
+        // Add By SZH 2026-12-02 20261202-01 验证扫码等待与有线连接互斥 Begin
+        // 首页扫码未连上手机时可交给有线，手机已开始握手则保护无线会话。
+        val scanning = run(WirelessSignal.AttemptStarted(3), WirelessSignal.Wireless(WirelessEvent.PairingReady(qr, "135790")))
+        assertFalse(ReconnectPolicy.blocksWired(scanning))
+        val handshaking = WirelessReducer.reduce(scanning, WirelessSignal.Wireless(WirelessEvent.PhoneBluetoothConnected("02:00:00:00:00:01")))
+        assertTrue(ReconnectPolicy.blocksWired(handshaking))
+        // Add By SZH 2026-12-02 20261202-01 验证扫码等待与有线连接互斥 End
     }
 }

@@ -45,7 +45,7 @@ class CarHotspot(
     override fun start() {
         handler.post {
             deadline = now() + FIND_WAIT_MS
-            log("用车机自带热点（$settings）：找开着的热点网卡")
+            log(if (settings.lanPhoneIp != null) "认证通过，复核共享 Wi-Fi 配置" else "用车机自带热点（$settings）：找开着的热点网卡")
             find()
         }
     }
@@ -108,7 +108,7 @@ class CarHotspot(
         val addresses = InterfaceAddresses.ipv4Snapshot()[current.interfaceName].orEmpty()
         val lost = if (settings.lanPhoneIp != null) {
             // Roaming to another AP or briefly losing SSID/BSSID visibility does not break a TCP session.
-            lostSamples = if (current.localIp !in addresses && stationIpv4() != current.localIp) lostSamples + 1 else 0
+            lostSamples = if (current.localIp !in addresses || stationIpv4() != current.localIp) lostSamples + 1 else 0
             lostSamples >= 3
         } else current.localIp !in addresses
         if (lost) {
@@ -124,11 +124,9 @@ class CarHotspot(
         val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val info = wifi?.connectionInfo ?: error("请先连接第三方 Wi-Fi")
         val ip = stationIpv4() ?: error("Wi-Fi 未获得 IPv4")
-        require(ip != settings.lanPhoneIp) { "请填写手机 IP，而不是车机 IP" }
-        require(io.github.gcbond.openhc.core.common.codec.Ipv4Text.isCanonical(settings.lanPhoneIp.orEmpty())) { "请填写手机 Wi-Fi 详情中的 IPv4" }
-        val iface = InterfaceAddresses.ipv4Snapshot().entries.firstOrNull { ip in it.value }?.key ?: error("未找到车机 Wi-Fi 接口")
+        val iface = stationInterface(ip, InterfaceAddresses.ipv4Snapshot())
         val name = LocalHotspotRules.networkName(info.ssid) ?: error("无法读取当前 SSID，请检查 Wi-Fi 权限和定位设置")
-        require(name == settings.networkName) { "当前 Wi-Fi 与保存的网络名称不一致" }
+        requireLanConfig(name, ip, settings)
         val bssid = info.bssid ?: error("无法读取路由器 BSSID")
         require(bssid != "02:00:00:00:00:00" && bssid != "00:00:00:00:00:00") { "系统隐藏了路由器 BSSID" }
         val mhz = if (android.os.Build.VERSION.SDK_INT >= 21) info.frequency else runCatching { wifi.scanResults.firstOrNull { it.BSSID.equals(bssid,true) }?.frequency }.getOrNull() ?: 0
@@ -147,7 +145,32 @@ class CarHotspot(
 
     private fun now() = SystemClock.elapsedRealtime()
 
-    private companion object {
+    companion object {
+        internal fun stationInterface(ip: String, snapshot: Map<String, Set<String>>): String {
+            val matching = snapshot.filterValues { ip in it }.keys
+            check(matching.isNotEmpty()) { "车机 Wi-Fi 地址未出现在可用网卡上" }
+            check(matching.size == 1) { "多个网卡使用车机 Wi-Fi 地址，无法唯一选择投屏接口" }
+            return matching.single()
+        }
+        fun currentSsid(context: Context): String? = runCatching {
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            LocalHotspotRules.networkName(wifi.connectionInfo.ssid)
+        }.getOrNull()
+
+        fun precheck(context: Context, settings: CarHotspotSettings) {
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val info = wifi.connectionInfo ?: error("请先连接第三方 Wi-Fi")
+            val raw = info.ipAddress
+            require(raw != 0) { "车机 Wi-Fi 未获得 IPv4" }
+            requireLanConfig(LocalHotspotRules.networkName(info.ssid), (0..3).joinToString(".") { ((raw ushr (8 * it)) and 255).toString() }, settings)
+        }
+
+        internal fun requireLanConfig(name: String?, ip: String, settings: CarHotspotSettings) {
+            require(name != null) { "无法读取当前 Wi-Fi 名称" }
+            require(name == settings.networkName) { "当前 Wi-Fi「$name」，已保存「${settings.networkName}」。请到连接方式更新局域网配置" }
+            require(ip != settings.lanPhoneIp) { "请填写手机 IP，而不是车机 IP" }
+            require(io.github.gcbond.openhc.core.common.codec.Ipv4Text.isCanonical(settings.lanPhoneIp.orEmpty())) { "请填写手机 Wi-Fi 详情中的 IPv4" }
+        }
         /** 车主刚打开热点时网卡可能还没地址，最多等这么久。 */
         const val FIND_WAIT_MS = 5_000L
         const val POLL_MS = 500L

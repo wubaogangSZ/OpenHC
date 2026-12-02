@@ -16,9 +16,7 @@ class WirelessPreferences(context: Context) {
      * 只用数据线连接（默认关）：开着时完全不做无线——不发 BLE 广播、不等手机回连、不理会手机蓝牙连上，
      * 「开始无线连接」也开始不了。只影响无线，有线照常。
      */
-    var wiredOnly: Boolean
-        get() = prefs.getBoolean(KEY_WIRED_ONLY, false)
-        set(value) = prefs.edit { putBoolean(KEY_WIRED_ONLY, value) }
+    val wiredOnly: Boolean get() = false
 
     /**
      * 自动连接手机（默认开；存储的键沿用旧名「蓝牙连上自动连接」）：手机和车机的经典蓝牙一连上（打电话、听歌用的那种连接），
@@ -40,9 +38,23 @@ class WirelessPreferences(context: Context) {
         get() = prefs.getBoolean("shared_lan", false)
         set(value) = prefs.edit { putBoolean("shared_lan", value) }
 
+    var directGroup: Boolean
+        get() = prefs.getBoolean("direct_group", false)
+        set(value) = prefs.edit { putBoolean("direct_group", value) }
+
+    var directTestChannel: Int
+        get() = prefs.getInt("direct_test_channel", 0).takeIf { it in 1..13 } ?: 0
+        set(value) = prefs.edit { putInt("direct_test_channel", value.takeIf { it in 1..13 } ?: 0) }
+
+    val nonHotspotPermissions get() = if (directGroup) android.os.Build.VERSION.SDK_INT < 33 else sharedLan
+
     var lanPhoneIp: String
         get() = prefs.getString("lan_phone_ipv4", "").orEmpty()
         set(value) = prefs.edit { putString("lan_phone_ipv4", value) }
+
+    var lanFallbackFiveGhz: Boolean
+        get() = prefs.getBoolean("lan_fallback_5g", false)
+        set(value) = prefs.edit { putBoolean("lan_fallback_5g", value) }
 
     /** 车机自带热点的名称（车主填的，原样）。 */
     var carHotspotName: String
@@ -65,7 +77,8 @@ class WirelessPreferences(context: Context) {
         val name = carHotspotName
         val password = carHotspotPassword
         if (name.isEmpty() || password.isEmpty()) return null
-        return CarHotspotSettings(name, password, if (carHotspotFiveGhz) WifiBand.GHZ_5 else WifiBand.GHZ_2, if (sharedLan) lanPhoneIp else null)
+        val fiveGhz = if (sharedLan) lanFallbackFiveGhz else carHotspotFiveGhz
+        return CarHotspotSettings(name, password, if (fiveGhz) WifiBand.GHZ_5 else WifiBand.GHZ_2, if (sharedLan) lanPhoneIp else null)
     }
 
     /** 用无线连成功过（投屏开始过）的手机的蓝牙地址（大写），最近连成功的在最后。「自动连接手机」只拨这些手机。 */

@@ -37,5 +37,8 @@ class WirelessNetworkPlanTest {
     fun hotspotStartAllowanceLeavesRoomForTheSlowLegacyPath() {
         // 旧接口没有回调，要轮询状态，等它起来比新接口慢；时限要和会话里给的一致。
         assertEquals(15_000L, WirelessNetworkPlan.timeouts().networkStartMillis)
+        val direct = WirelessNetworkPlan.timeouts(direct = true)
+        assertEquals(45_000L, direct.networkStartMillis)
+        assertEquals(WirelessNetworkPlan.timeouts().phoneJoinMillis, direct.phoneJoinMillis)
     }
 }

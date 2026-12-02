@@ -35,6 +35,13 @@ class WirelessReducerTest {
         wireless(WirelessEvent.PairingReady(qr, "135790")),
     )
 
+    @Test fun retryQrKeepsDirectFailureUntilNetworkIsReady() {
+        val scan = run(*untilScan, from = WirelessUiState(lastDirectFailure = true))
+        assertTrue(scan.lastDirectFailure)
+        assertEquals(qr, scan.qrCode)
+        assertFalse(run(wireless(WirelessEvent.WifiNetworkReady(2437)), from = scan).lastDirectFailure)
+    }
+
     /** 到「连接串已发、等手机入网」为止（首次配对）。 */
     private val untilJoin = untilScan + arrayOf(
         wireless(WirelessEvent.PhoneBluetoothConnected("02:66:77:88:99:AA")),

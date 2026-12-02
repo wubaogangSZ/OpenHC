@@ -33,7 +33,7 @@
 
     <!-- 设置页：开机静默连接 -->
     <string name="settings_boot_silent">开机静默连接（默认关）</string>
-    <string name="settings_boot_silent_hint">开启后上面的开机启动不再显示首页：有线在后台等插线，无线在后台待命，连上才显示投屏；等插线时有常驻通知。</string>
+    <string name="settings_boot_silent_hint">开启后不显示首页，在后台等待手机蓝牙连接。</string>
     <string name="settings_boot_silent_needs_boot">要先打开上面的「开机自动打开 OpenHC」。</string>
     <string name="settings_boot_silent_needs_vpn">有线还没同意过 VPN 授权：在首页点一次「开始」并同意，之后开机才能在后台等插线；在那之前开机照常打开首页。</string>
     <string name="settings_boot_silent_needs_notifications">没有通知权限：后台等待时看不到常驻通知。点这里去开。</string>

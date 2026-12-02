@@ -27,26 +27,26 @@ internal class WirelessStartFlow(
     private val wirelessPrefs by lazy { WirelessPreferences(activity) }
 
     /** 申请权限期间要记住的那次拨号（设置页「让车机连这台手机」）。 */
-    private var pendingReconnect: String? = null
+    private var pendingReconnect: Pair<String, String>? = null
 
     /**
      * 设置页「让车机连这台手机」：车机主动去连 [address] 这台手机。权限齐了直接拨，
      * 缺就先申请（和 [start] 同一套），回来以后补上这次拨号。
      */
-    fun reconnect(address: String) {
+    fun reconnect(address: String, source: String = "设置页指定") {
         val sdk = Build.VERSION.SDK_INT
-        if (!wirelessPrefs.sharedLan && WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
+        if (!wirelessPrefs.nonHotspotPermissions && WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
             Log.i(TAG, "安卓 8.0 以下开热点要「修改系统设置」：拉起系统设置页")
             controller().reportBlocked(WirelessNotice.WriteSettingsRequired)
             openWriteSettings()
             return
         }
-        val missing = WirelessPermissions.missing(sdk, wirelessPrefs.sharedLan, ::granted)
+        val missing = WirelessPermissions.missing(sdk, wirelessPrefs.nonHotspotPermissions, ::granted)
         if (missing.isEmpty()) {
-            controller().reconnectPhone(address, "设置页指定")
+            controller().reconnectPhone(address, source)
             return
         }
-        pendingReconnect = address
+        pendingReconnect = address to source
         Log.i(TAG, "申请权限（拨号前）：${missing.joinToString()}")
         try {
             io.github.gcbond.openhc.compat.Compat.requestPermissions(activity, missing.toTypedArray(), REQUEST_CODE)
@@ -66,13 +66,13 @@ internal class WirelessStartFlow(
             return
         }
         // 安卓 6～7 用旧接口开热点要「修改系统设置」：它不在运行时弹窗里，只能拉起系统设置页让用户打开。
-        if (!wirelessPrefs.sharedLan && WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
+        if (!wirelessPrefs.nonHotspotPermissions && WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
             Log.i(TAG, "安卓 8.0 以下开热点要「修改系统设置」：拉起系统设置页")
             controller().reportBlocked(WirelessNotice.WriteSettingsRequired)
             openWriteSettings()
             return
         }
-        val missing = WirelessPermissions.missing(sdk, wirelessPrefs.sharedLan, ::granted)
+        val missing = WirelessPermissions.missing(sdk, wirelessPrefs.nonHotspotPermissions, ::granted)
         // 通知权限只问一次（和有线共用这个记号），拒绝了也照常连接。
         val askNotifications = sdk >= Build.VERSION_CODES.TIRAMISU && !settings.notificationPermissionAsked &&
             !granted(WirelessPermissions.POST_NOTIFICATIONS)
@@ -87,7 +87,7 @@ internal class WirelessStartFlow(
             (if (askAdvertise) WirelessPermissions.advertise(sdk) else emptyList()) +
                 (if (askNotifications) listOf(WirelessPermissions.POST_NOTIFICATIONS) else emptyList())
         } else {
-            WirelessPermissions.toRequest(sdk, askNotifications, askAdvertise, wirelessPrefs.sharedLan)
+            WirelessPermissions.toRequest(sdk, askNotifications, askAdvertise, wirelessPrefs.nonHotspotPermissions)
         }
         Log.i(TAG, "申请权限：${request.joinToString()}")
         try {
@@ -105,10 +105,10 @@ internal class WirelessStartFlow(
         pendingReconnect = null
         val denied = WirelessPermissions.afterRequest(Build.VERSION.SDK_INT, ::granted, {
             io.github.gcbond.openhc.compat.Compat.shouldShowRationale(activity, it)
-        }, wirelessPrefs.sharedLan)
+        }, wirelessPrefs.nonHotspotPermissions)
         if (denied == null) {
             if (pendingDial != null) {
-                controller().reconnectPhone(pendingDial, "设置页指定")
+                controller().reconnectPhone(pendingDial.first, pendingDial.second)
             } else {
                 controller().start()
             }

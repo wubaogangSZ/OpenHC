@@ -1,3 +1,4 @@
+//SZH            20261202-01        2026-12-02          接回首页有线连接操作
 package io.github.gcbond.openhc
 
 import android.Manifest
@@ -5,6 +6,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -23,6 +25,8 @@ import io.github.gcbond.openhc.connection.Phase
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.platform.net.VpnConsent
 import io.github.gcbond.openhc.projection.ProjectionView
+import io.github.gcbond.openhc.projection.DaylightBrightness
+import java.util.Calendar
 import io.github.gcbond.openhc.settings.AppSettings
 import io.github.gcbond.openhc.settings.AudioPreferences
 import io.github.gcbond.openhc.settings.LogExport
@@ -51,7 +55,9 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : Activity() {
 
-    private enum class StartKind { START, USB_ATTACHED, BOOT }
+    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+    private enum class StartKind { START, RESET_TRUST, USB_ATTACHED, BOOT }
+    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
 
     private enum class Screen { HOME, SETTINGS, PROJECTION }
 
@@ -69,6 +75,39 @@ class MainActivity : Activity() {
     private var projectionView: ProjectionView? = null
 
     private var screen = Screen.HOME
+    private var resumed = false
+    private var homeVisible = false
+
+    private fun syncHomeVisibility() {
+        val visible = resumed && screen == Screen.HOME
+        if (homeVisible != visible) {
+            homeVisible = visible
+            wireless.onHomeVisibility(visible)
+        }
+    }
+    private var previousBrightness: Float? = null
+    private val brightnessTick = Runnable { syncBrightness() }
+
+    private fun syncBrightness() {
+        root.removeCallbacks(brightnessTick)
+        val watching = resumed && screen == Screen.PROJECTION && settings.daylightBrightness
+        val now = Calendar.getInstance()
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val boost = watching && DaylightBrightness.shouldBoost(now.get(Calendar.HOUR_OF_DAY), night)
+        val attrs = window.attributes
+        if (boost && previousBrightness == null) {
+            previousBrightness = attrs.screenBrightness
+            attrs.screenBrightness = 1f
+            window.attributes = attrs
+        } else if (!boost) {
+            previousBrightness?.let { original ->
+                previousBrightness = null
+                attrs.screenBrightness = original
+                window.attributes = attrs
+            }
+        }
+        if (watching) root.postDelayed(brightnessTick, 60_000L - now.timeInMillis % 60_000L)
+    }
     private var projectionWireless = false
     private var autoShownAttempt = 0
     private var autoShownWireless = 0
@@ -79,6 +118,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!acceptLaunch(intent)) return
         settings = AppSettings(this)
         identity = IdentityLoader.load(this)
         wirelessStart = WirelessStartFlow(this) { wireless }
@@ -140,6 +180,10 @@ class MainActivity : Activity() {
         }
         if (wired.phase == Phase.PAIRING && screen == Screen.SETTINGS) screen = Screen.HOME
 
+        syncHomeVisibility()
+
+        syncBrightness()
+
         when (screen) {
             Screen.HOME -> showHome(wired, w)
             Screen.SETTINGS -> showSettings()
@@ -147,6 +191,9 @@ class MainActivity : Activity() {
         }
     }
 
+    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+    /** 将有线和无线状态及对应操作交给首页。 */
+    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
     private fun showHome(
         wired: io.github.gcbond.openhc.connection.ConnectionUiState,
         w: io.github.gcbond.openhc.wireless.WirelessUiState,
@@ -154,18 +201,42 @@ class MainActivity : Activity() {
         detachProjection()
         val view = homeView ?: HomeView(this).also { homeView = it }
         view.render(
+            // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
             wired = wired,
-            wireless = w,
-            identity = identity,
             actions = HomeActions(
                 onStart = { requestStart(StartKind.START) },
                 onStop = { controller.stop() },
                 onRetryNow = { controller.retryNow() },
                 onGrantVpn = { requestStart(StartKind.START) },
-                onResetTrustStore = { controller.resetTrustStoreAndStart() },
+                onResetTrustStore = { requestStart(StartKind.RESET_TRUST) },
             ),
+            onShowWiredProjection = {
+                if (controller.state.value.phase == Phase.PROJECTING) {
+                    projectionWireless = false
+                    screen = Screen.PROJECTION
+                    renderCurrent()
+                }
+            },
+            // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
+            wireless = w,
+            identity = identity,
             wirelessActions = WirelessActions(
                 onStart = { wirelessStart.start() },
+                onQuickReconnect = { wirelessStart.reconnect(it, "首页快速重连") },
+                onRecoverBluetooth = {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle(R.string.bluetooth_recover)
+                        .setMessage(R.string.bluetooth_recover_confirm)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok) { _, _ -> wireless.recoverBluetooth() }
+                        .show()
+                },
+                onRecoverDirect = {
+                    android.app.AlertDialog.Builder(this).setTitle("恢复 Wi-Fi 直连")
+                        .setMessage("将关闭再开启车机 Wi-Fi，当前无线网络会短暂断开。蓝牙保持开启，恢复后可重新扫码。")
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok) { _, _ -> wireless.recoverDirectWifi() }.show()
+                },
                 onStop = { wireless.stop() },
                 onShowProjection = {
                     if (w.phase == WirelessPhase.PROJECTING) {
@@ -179,14 +250,11 @@ class MainActivity : Activity() {
                 onEnableBluetooth = { wirelessStart.requestEnableBluetooth() },
                 onResetTrustStore = { wireless.resetTrustStoreAndStart() },
             ),
-            onShowProjection = {
-                if (wired.phase == Phase.PROJECTING) {
-                    projectionWireless = false
-                    screen = Screen.PROJECTION
-                    renderCurrent()
-                }
-            },
             onOpenSettings = { screen = Screen.SETTINGS; renderCurrent() },
+            onExit = {
+                (application as OpenHcApp).exitSession()
+                closeTask()
+            },
         )
         setContent(view)
     }
@@ -278,6 +346,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (isFinishing) return
+        resumed = true
+        syncBrightness()
         // 手机点「车机」图标暂停投屏时要回车机桌面，只在界面在前台时处理（见 CarHome）。
         io.github.gcbond.openhc.connection.CarHome.attach(this)
         // 记下底部导航栏的实际高度（不管此刻显不显示），「全屏显示」关时按它让出画面、算声明尺寸。
@@ -286,9 +357,13 @@ class MainActivity : Activity() {
             if (bar > 0) io.github.gcbond.openhc.connection.DisplayArea.measuredNavigationBarHeight = bar
         }
         wireless.onAppForeground()
+        syncHomeVisibility()
     }
 
     override fun onPause() {
+        resumed = false
+        syncHomeVisibility()
+        if (::root.isInitialized) syncBrightness()
         io.github.gcbond.openhc.connection.CarHome.detach(this)
         super.onPause()
     }
@@ -333,22 +408,31 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!acceptLaunch(intent)) return
         setIntent(intent)
         handleLaunch(intent)
     }
 
+    private fun acceptLaunch(intent: Intent?): Boolean {
+        val app = application as OpenHcApp
+        if (!app.explicitlyExited) return true
+        if (intent?.action == Intent.ACTION_MAIN) {
+            app.explicitlyExited = false
+            return true
+        }
+        closeTask()
+        return false
+    }
+
+    private fun closeTask() {
+        if (Build.VERSION.SDK_INT >= 21) finishAndRemoveTask() else finishAffinity()
+    }
+
     private fun handleLaunch(intent: Intent?) {
         if (BootStart.isBootLaunch(intent)) {
-            if (BootStart.waitForCable(this)) {
-                Log.i(TAG, "开机自动打开：开始等插线")
-                requestStart(StartKind.BOOT)
-            } else {
-                Log.i(TAG, "开机自动打开：不等插线（插线时由系统拉起本应用再开始有线），无线自动连手机")
-            }
+            Log.i(TAG, "开机自动打开：仅无线回连")
         } else if (intent?.action == BootStartPolicy.ACTION_SHOW_PROJECTION) {
             Log.i(TAG, "开机静默连接：手机连上了，界面带到前台")
-        } else {
-            handleUsbAttach(intent)
         }
     }
 
@@ -366,7 +450,9 @@ class MainActivity : Activity() {
         if (wireless.blocksWired) {
             // 两种连接同时只能有一种：插线拉起时只记一笔，用户点开始时给出原因。
             Log.i(TAG, "无线连接正在进行，不开始有线连接（$kind）")
-            if (kind == StartKind.START) {
+            // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+            if (kind == StartKind.START || kind == StartKind.RESET_TRUST) {
+            // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
                 controller.reportBlocked(Notice.StartFailed(getString(R.string.wireless_notice_wireless_active)))
             }
             return
@@ -454,14 +540,21 @@ class MainActivity : Activity() {
         }
     }
 
+    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+    /** 授权返回后在无线调度线程复查占用，再交给有线控制器。 */
     private fun dispatch(kind: StartKind) {
-        // 无线在被动等已配对的手机回连的话先让出。
-        wireless.yieldToWired()
-        when (kind) {
-            StartKind.START, StartKind.BOOT -> controller.start()
-            StartKind.USB_ATTACHED -> controller.onUsbAttached()
-        }
+        wireless.startWiredWhenAvailable(
+            onBusy = { controller.reportBlocked(Notice.StartFailed(getString(R.string.wireless_notice_wireless_active))) },
+            onAvailable = {
+                when (kind) {
+                    StartKind.START, StartKind.BOOT -> controller.start()
+                    StartKind.USB_ATTACHED -> controller.onUsbAttached()
+                    StartKind.RESET_TRUST -> controller.resetTrustStoreAndStart()
+                }
+            },
+        )
     }
+    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
 
     private companion object {
         const val TAG = "OpenHC-App"
