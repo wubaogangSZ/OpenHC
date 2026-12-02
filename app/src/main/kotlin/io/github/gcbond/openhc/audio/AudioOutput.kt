@@ -1,4 +1,4 @@
-//SZH            20261202-01        2026-12-02          移植视频播放缓冲与语音分流判断
+//WBG            20261202-01        2026-12-02          移植视频播放缓冲与语音分流判断
 package io.github.gcbond.openhc.audio
 
 import android.content.Context
@@ -53,7 +53,7 @@ internal class AudioOutput(
     private val lock = Any()
     private val prefs = AudioPreferences(app)
     private val tuning: AudioTuning = prefs.playbackTuning()
-    // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
+    // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
     /** 视频伴音沿用主线的中等缓冲，保留用户选择的延迟与声道。 */
     private val videoTuning = AudioTuning(
         startMillis = 250, targetMillis = 350, maxMillis = 800, trackMillis = 150,
@@ -61,7 +61,7 @@ internal class AudioOutput(
         extraDelayMillis = tuning.extraDelayMillis,
         mediaStream = tuning.mediaStream, navigationStream = tuning.navigationStream,
     )
-    // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
+    // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
 
     /** 抓包到第一次有音频回调时才建（没声明扬声器、手机没要声音的连接不用开线程和文件）。 */
     private var capture: AudioCapture? = null
@@ -79,9 +79,9 @@ internal class AudioOutput(
     private var closed = false
     private var muted = 0L
 
-    // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
+    // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
     /** 视频播放期间，新建的媒体音轨使用视频伴音缓冲。 */
-    // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
+    // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
     @Volatile
     private var videoActive = false
 
@@ -146,12 +146,12 @@ internal class AudioOutput(
                 }
                 if (phase != null) focusController()?.callStateChanged(phase)
             }
-            // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
+            // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
             is AudioEvent.PhoneVoiceState -> {
                 val separate = synchronized(lock) { streams.values.any { it.usage == AudioUsage.ASSISTANT } }
                 focusController()?.assistantStateChanged(event.active, separate)
             }
-            // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
+            // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
             is AudioEvent.StreamRouted ->
                 if (event.unknownUsage) DiagnosticLog.log(TAG, "[$attemptId] SSRC ${event.ssrc} 带的用途 ${event.usage} 不认识，按媒体放")
             is AudioEvent.CodecVerdict -> onVerdict(event)
@@ -228,9 +228,9 @@ internal class AudioOutput(
     fun onVideoActive(active: Boolean) {
         if (videoActive == active) return
         videoActive = active
-        // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
+        // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
         DiagnosticLog.log(TAG, "[$attemptId] 视频${if (active) "开始出帧，音乐使用视频缓冲" else "停止出帧，音乐恢复常规缓冲"}")
-        // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
+        // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
     }
 
     /** 连接结束：停掉播放、放掉焦点、写完抓包。只在调度线程上调用（执行器已经停了，不会再有回调）。 */
@@ -347,14 +347,14 @@ internal class AudioOutput(
         }
         val usage = usageOf(packet.route)
         val stream = Stream(key, usage)
-        // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
+        // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 Begin
         val playback = when {
             videoActive && usage == AudioUsage.MEDIA -> videoTuning
             wireless && (usage == AudioUsage.MEDIA || usage == AudioUsage.NAVIGATION) -> tuning.withCushion(WIRELESS_CUSHION_MILLIS)
             else -> tuning
         }
         stream.player = AudioPlayer(format, stream, playback, usage)
-        // Add By SZH 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
+        // Add By WBG 2026-12-02 20261202-01 移植视频播放缓冲与语音分流判断 End
         volumes[usage]?.let { stream.player.setVolume(it) }
         streams[key] = stream
         DiagnosticLog.log(

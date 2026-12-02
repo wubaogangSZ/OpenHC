@@ -1,4 +1,4 @@
-//SZH            20261202-01        2026-12-02          恢复有线与无线回连互斥
+//WBG            20261202-01        2026-12-02          恢复有线与无线回连互斥
 package io.github.gcbond.openhc
 
 import android.app.Application
@@ -38,7 +38,7 @@ class OpenHcApp : Application() {
     private val wirelessLazy = lazy {
         WirelessController(
             this,
-            // Add By SZH 2026-12-02 20261202-01 恢复有线与无线回连互斥 Begin
+            // Add By WBG 2026-12-02 20261202-01 恢复有线与无线回连互斥 Begin
             wiredActive = { connection.state.value.active },
             wiredWaitingForPhone = {
                 connection.state.value.phase in WIRED_WAITING_PHASES && !BootStart.phonePlugged(this)
@@ -46,7 +46,7 @@ class OpenHcApp : Application() {
             stopWiredWaiting = { connection.stop() },
             resumeWiredWaiting = { connection.start() },
             phoneOnCable = { BootStart.phonePlugged(this) },
-            // Add By SZH 2026-12-02 20261202-01 恢复有线与无线回连互斥 End
+            // Add By WBG 2026-12-02 20261202-01 恢复有线与无线回连互斥 End
         ).also { controller ->
             controller.addHostListener { surfacer.onStateChanged() }
         }

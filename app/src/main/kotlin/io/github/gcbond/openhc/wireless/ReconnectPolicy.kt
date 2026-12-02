@@ -1,4 +1,4 @@
-//SZH            20261202-01        2026-12-02          首页等扫码时允许手动有线接管
+//WBG            20261202-01        2026-12-02          首页等扫码时允许手动有线接管
 package io.github.gcbond.openhc.wireless
 
 /**
@@ -99,11 +99,11 @@ internal object ReconnectPolicy {
     /**
      * 无线挡不挡有线：在进行的无线连接要挡；扫码等待里手机还没连上时（[WirelessUiState.waitingForReconnect]），有线来了就让给有线。
      */
-    // Add By SZH 2026-12-02 20261202-01 首页等扫码时允许手动有线接管 Begin
+    // Add By WBG 2026-12-02 20261202-01 首页等扫码时允许手动有线接管 Begin
     fun blocksWired(state: WirelessUiState): Boolean =
         state.active && !state.waitingForReconnect &&
             (state.phase != WirelessPhase.WAITING_FOR_SCAN || state.phoneConnected)
-    // Add By SZH 2026-12-02 20261202-01 首页等扫码时允许手动有线接管 End
+    // Add By WBG 2026-12-02 20261202-01 首页等扫码时允许手动有线接管 End
 }
 
 /**

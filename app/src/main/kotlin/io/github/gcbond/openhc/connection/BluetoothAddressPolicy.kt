@@ -1,4 +1,4 @@
-//SZH            20261202-01        2026-12-02          统一有线与无线的蓝牙地址选择
+//WBG            20261202-01        2026-12-02          统一有线与无线的蓝牙地址选择
 package io.github.gcbond.openhc.connection
 
 import io.github.gcbond.openhc.core.common.identity.BluetoothAddress
@@ -84,10 +84,10 @@ object BluetoothAddressPolicy {
      *
      * 所以让车主手填的地址压过系统读到的值：车主照着「关于本机」填的那一份一定是真的。系统读到的值只在没填时兜底。
      */
-    // Add By SZH 2026-12-02 20261202-01 统一有线与无线的蓝牙地址选择 Begin
+    // Add By WBG 2026-12-02 20261202-01 统一有线与无线的蓝牙地址选择 Begin
     fun chooseForWireless(systemProperty: String?, manual: String?): BluetoothChoice =
         choose(systemProperty, manual)
-    // Add By SZH 2026-12-02 20261202-01 统一有线与无线的蓝牙地址选择 End
+    // Add By WBG 2026-12-02 20261202-01 统一有线与无线的蓝牙地址选择 End
 
     /** 第一个字节的「本地管理」位为 1：这类地址是软件编出来的，不会是蓝牙芯片的出厂地址。 */
     fun isLocallyAdministered(address: String): Boolean =

@@ -1,4 +1,4 @@
-//SZH            20261202-01        2026-12-02          接回首页有线连接操作
+//WBG            20261202-01        2026-12-02          接回首页有线连接操作
 package io.github.gcbond.openhc
 
 import android.Manifest
@@ -55,9 +55,9 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : Activity() {
 
-    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+    // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 Begin
     private enum class StartKind { START, RESET_TRUST, USB_ATTACHED, BOOT }
-    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
+    // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 End
 
     private enum class Screen { HOME, SETTINGS, PROJECTION }
 
@@ -191,9 +191,9 @@ class MainActivity : Activity() {
         }
     }
 
-    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+    // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 Begin
     /** 将有线和无线状态及对应操作交给首页。 */
-    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
+    // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 End
     private fun showHome(
         wired: io.github.gcbond.openhc.connection.ConnectionUiState,
         w: io.github.gcbond.openhc.wireless.WirelessUiState,
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
         detachProjection()
         val view = homeView ?: HomeView(this).also { homeView = it }
         view.render(
-            // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+            // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 Begin
             wired = wired,
             actions = HomeActions(
                 onStart = { requestStart(StartKind.START) },
@@ -217,7 +217,7 @@ class MainActivity : Activity() {
                     renderCurrent()
                 }
             },
-            // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
+            // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 End
             wireless = w,
             identity = identity,
             wirelessActions = WirelessActions(
@@ -450,9 +450,9 @@ class MainActivity : Activity() {
         if (wireless.blocksWired) {
             // 两种连接同时只能有一种：插线拉起时只记一笔，用户点开始时给出原因。
             Log.i(TAG, "无线连接正在进行，不开始有线连接（$kind）")
-            // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+            // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 Begin
             if (kind == StartKind.START || kind == StartKind.RESET_TRUST) {
-            // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
+            // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 End
                 controller.reportBlocked(Notice.StartFailed(getString(R.string.wireless_notice_wireless_active)))
             }
             return
@@ -540,7 +540,7 @@ class MainActivity : Activity() {
         }
     }
 
-    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 Begin
+    // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 Begin
     /** 授权返回后在无线调度线程复查占用，再交给有线控制器。 */
     private fun dispatch(kind: StartKind) {
         wireless.startWiredWhenAvailable(
@@ -554,7 +554,7 @@ class MainActivity : Activity() {
             },
         )
     }
-    // Add By SZH 2026-12-02 20261202-01 接回首页有线连接操作 End
+    // Add By WBG 2026-12-02 20261202-01 接回首页有线连接操作 End
 
     private companion object {
         const val TAG = "OpenHC-App"

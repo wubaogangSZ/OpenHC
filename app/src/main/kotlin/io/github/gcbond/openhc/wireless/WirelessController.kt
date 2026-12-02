@@ -1,4 +1,4 @@
-//SZH            20261202-01        2026-12-02          在无线调度线程交接有线启动
+//WBG            20261202-01        2026-12-02          在无线调度线程交接有线启动
 package io.github.gcbond.openhc.wireless
 
 import android.annotation.SuppressLint
@@ -500,12 +500,12 @@ class WirelessController(
                 return@post
             }
             refreshIdleStatus("有线连接结束了")
-            // Add By SZH 2026-12-02 20261202-01 在无线调度线程交接有线启动 Begin
+            // Add By WBG 2026-12-02 20261202-01 在无线调度线程交接有线启动 Begin
             if (homeVisible) {
                 handler.removeCallbacks(homeQr)
                 handler.postDelayed(homeQr, 2000L)
             }
-            // Add By SZH 2026-12-02 20261202-01 在无线调度线程交接有线启动 End
+            // Add By WBG 2026-12-02 20261202-01 在无线调度线程交接有线启动 End
         }
     }
 
@@ -516,7 +516,7 @@ class WirelessController(
         yieldWaiting("有线要开始")
     }
 
-    // Add By SZH 2026-12-02 20261202-01 在无线调度线程交接有线启动 Begin
+    // Add By WBG 2026-12-02 20261202-01 在无线调度线程交接有线启动 Begin
     /** 权限弹窗期间手机可能已连上；以同一调度线程上的状态决定是否让出扫码等待。 */
     fun startWiredWhenAvailable(onBusy: () -> Unit, onAvailable: () -> Unit) = post {
         if (blocksWired) {
@@ -529,7 +529,7 @@ class WirelessController(
             onAvailable()
         }
     }
-    // Add By SZH 2026-12-02 20261202-01 在无线调度线程交接有线启动 End
+    // Add By WBG 2026-12-02 20261202-01 在无线调度线程交接有线启动 End
 
     /** 从设置页回来：设置可能改了（例如刚打开「自动连接手机」），照界面回到前台一样看要不要拨。 */
     fun onSettingsClosed() = post {
@@ -1118,9 +1118,9 @@ class WirelessController(
     /** 让出还在等手机的自动等待；让了返回 true。 */
     private fun yieldWaiting(why: String): Boolean {
         val current = attempt ?: return false
-        // Add By SZH 2026-12-02 20261202-01 在无线调度线程交接有线启动 Begin
+        // Add By WBG 2026-12-02 20261202-01 在无线调度线程交接有线启动 Begin
         if (blocksWired || !isWaiting(current)) return false
-        // Add By SZH 2026-12-02 20261202-01 在无线调度线程交接有线启动 End
+        // Add By WBG 2026-12-02 20261202-01 在无线调度线程交接有线启动 End
         Log.i(TAG, "$why，停止等已配对的手机回连，让给有线")
         current.stopReason = StopReason.YIELD
         current.causes.onUserStop()

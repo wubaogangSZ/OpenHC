@@ -1,4 +1,4 @@
-//SZH            20261202-01        2026-12-02          仅在语音助手单独分流时压低媒体
+//WBG            20261202-01        2026-12-02          仅在语音助手单独分流时压低媒体
 package io.github.gcbond.openhc.platform.media
 
 /**
@@ -319,12 +319,12 @@ class AudioFocusPolicy(private val systemDucks: Boolean) {
         return out
     }
 
-    // Add By SZH 2026-12-02 20261202-01 仅在语音助手单独分流时压低媒体 Begin
+    // Add By WBG 2026-12-02 20261202-01 仅在语音助手单独分流时压低媒体 Begin
     /** 助手单独出声时才压低媒体；手机混音时回答也在媒体声道。 */
     fun assistantStateChanged(active: Boolean, nowMillis: Long, separate: Boolean): List<Command> {
         val out = ArrayList<Command>(1)
         assistantUntil = if (active && separate) nowMillis + ASSISTANT_STATE_MAX_MILLIS else null
-    // Add By SZH 2026-12-02 20261202-01 仅在语音助手单独分流时压低媒体 End
+    // Add By WBG 2026-12-02 20261202-01 仅在语音助手单独分流时压低媒体 End
         applyAll(out)
         update(nowMillis, out)
         return out

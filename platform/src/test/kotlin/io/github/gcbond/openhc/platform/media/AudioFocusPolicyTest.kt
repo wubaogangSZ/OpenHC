@@ -1,4 +1,4 @@
-//SZH            20261202-01        2026-12-02          验证助手分流和混音两种音量策略
+//WBG            20261202-01        2026-12-02          验证助手分流和混音两种音量策略
 package io.github.gcbond.openhc.platform.media
 
 import io.github.gcbond.openhc.platform.media.AudioFocusPolicy.Change
@@ -397,7 +397,7 @@ class AudioFocusPolicyTest {
         assertEquals(listOf(Command.Volume(media, Level.NORMAL), Command.Abandon(call)), policy.releaseAll(), "连接结束才全部放掉")
     }
 
-    // Add By SZH 2026-12-02 20261202-01 验证助手分流和混音两种音量策略 Begin
+    // Add By WBG 2026-12-02 20261202-01 验证助手分流和混音两种音量策略 Begin
     /** 单独分流时压低音乐，超时恢复；混音时保持回答音量。 */
     @Test
     fun theVoiceAssistantDucksMediaUntilIdleOrExpiry() {
@@ -415,5 +415,5 @@ class AudioFocusPolicyTest {
         policy.callStateChanged(AudioFocusPolicy.CallPhase.RINGING, 40_100)
         assertEquals(emptyList(), policy.assistantStateChanged(false, 40_200, separate = true).filterIsInstance<Command.Volume>(), "通话中仍静音")
     }
-    // Add By SZH 2026-12-02 20261202-01 验证助手分流和混音两种音量策略 End
+    // Add By WBG 2026-12-02 20261202-01 验证助手分流和混音两种音量策略 End
 }
