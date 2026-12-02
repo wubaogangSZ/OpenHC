@@ -1,0 +1,45 @@
+# SZH            20261202-03        2026-12-02          每小时同步上游同名分支
+# Add By SZH 2026-12-02 20261202-03 每小时同步上游同名分支 Begin
+name: 同步 OpenHC 上游
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-openhc-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'wubaogangSZ/OpenHC' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, android4-support]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 0
+      - name: 合入同名上游分支
+        env:
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          git fetch --no-tags https://github.com/LinkeZhang/OpenHC.git "refs/heads/$BRANCH"
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "$BRANCH 已包含上游全部提交"
+            exit 0
+          fi
+          if [[ "$BRANCH" == "main" ]]; then
+            # main 还保存本仓库的同步工作流，合并时保留双方历史。
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' merge --no-edit FETCH_HEAD
+          else
+            git merge --ff-only FETCH_HEAD
+          fi
+          git push origin "HEAD:refs/heads/$BRANCH"
+# Add By SZH 2026-12-02 20261202-03 每小时同步上游同名分支 End
