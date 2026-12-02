@@ -1,5 +1,5 @@
-# SZH            20261202-03        2026-12-02          每小时同步上游同名分支
-# Add By SZH 2026-12-02 20261202-03 每小时同步上游同名分支 Begin
+# WBG            20261202-03        2026-12-02          每小时同步上游同名分支
+# Add By WBG 2026-12-02 20261202-03 每小时同步上游同名分支 Begin
 name: 同步 OpenHC 上游
 on:
   schedule:
@@ -42,4 +42,4 @@ jobs:
             git merge --ff-only FETCH_HEAD
           fi
           git push origin "HEAD:refs/heads/$BRANCH"
-# Add By SZH 2026-12-02 20261202-03 每小时同步上游同名分支 End
+# Add By WBG 2026-12-02 20261202-03 每小时同步上游同名分支 End
