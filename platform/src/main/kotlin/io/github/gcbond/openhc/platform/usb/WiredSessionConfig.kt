@@ -19,12 +19,28 @@ import java.net.Inet4Address
 class WiredSessionConfig(
     carInfo: ByteArray,
     val carAddress: Inet4Address,
+    /**
+     * 用哪种方式给车机提供网络。
+     *
+     * - [NetworkMode.VPN_TUN]（默认）：建一块 TUN 网卡，走内核协议栈。需要 VPN 授权。
+     * - [NetworkMode.USER_STACK]：不碰内核，自己实现 TCP 直接收发 USB 帧。
+     *   不需要任何特权，用于没有可用 VPN 或 VPN 被别的应用占用的情况。
+     */
+    val networkMode: NetworkMode = NetworkMode.VPN_TUN,
     val prefixLength: Int = DEFAULT_PREFIX_LENGTH,
     val carInfoRequest: UsbControlRequest = UsbControlRequest.CAR_INFO,
     val timeouts: WiredTimeouts = WiredTimeouts(),
     val vpnSessionName: String = DEFAULT_VPN_SESSION_NAME,
     val vpnConfigureIntent: PendingIntent? = null,
     carMac: ByteArray? = null,
+    /**
+     * 接管上一次插入时已经发出去的控制端口；0 表示不接管（正常从头开始）。
+     *
+     * 为什么需要：车机上插线后，别的同样盯着 USB 的应用会抢到前台，本应用退到后台被系统清掉。
+     * 这时手机已经切成 USB 网卡了，carInfo 里的端口是**上一个进程**选的——新进程如果换端口监听，
+     * 手机根本连不上，只能干等到手机自己放弃。见 [WiredSession] 的接管分支。
+     */
+    val resumePort: Int = 0,
 ) {
     /** 副本，调用方之后改原数组不影响会话。 */
     val carInfo: ByteArray = carInfo.copyOf()
@@ -51,6 +67,15 @@ class WiredSessionConfig(
                 byteArrayOf((value ushr 24).toByte(), (value ushr 16).toByte(), (value ushr 8).toByte(), value.toByte()),
             ) as Inet4Address
         }
+
+    /** 网络实现方式。 */
+    enum class NetworkMode {
+        /** 建 TUN 网卡，走内核协议栈（需要 VPN 授权）。 */
+        VPN_TUN,
+
+        /** 用户态协议栈，直接收发 USB 网卡帧（不需要任何特权）。 */
+        USER_STACK,
+    }
 
     private companion object {
         const val DEFAULT_PREFIX_LENGTH = 24

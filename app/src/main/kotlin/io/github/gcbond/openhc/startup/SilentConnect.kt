@@ -9,6 +9,8 @@ import io.github.gcbond.openhc.IdentityLoader
 import io.github.gcbond.openhc.OpenHcApp
 import io.github.gcbond.openhc.platform.log.Log
 import io.github.gcbond.openhc.platform.net.VpnConsent
+import io.github.gcbond.openhc.settings.WiredNetworkMode
+import io.github.gcbond.openhc.settings.WiredNetworkPreferences
 import io.github.gcbond.openhc.wireless.WirelessNetworkPlan
 import io.github.gcbond.openhc.wireless.WirelessUiState
 
@@ -66,7 +68,10 @@ internal class SilentBootWatch(
             SilentCheck.PENDING -> handler.postDelayed(::check, SilentConnectPolicy.POLL_MS)
             SilentCheck.OPEN_UI -> openUi("后台等待没建立起来（${snapshotText()}）")
             SilentCheck.WIRED_INSTEAD -> {
-                route = SilentConnectPolicy.wiredRoute(VpnConsent.isGranted(app))
+                route = SilentConnectPolicy.wiredRoute(
+                    vpnGranted = VpnConsent.isGranted(app),
+                    tunOnly = WiredNetworkPreferences(app).mode == WiredNetworkMode.TUN,
+                )
                 if (route.opensUi) return openUi("用不了无线，改等插线也缺前提（$route）")
                 Log.i(BootStart.TAG, "开机静默连接：这台车机用不了无线，改在后台等插线")
                 startWired()

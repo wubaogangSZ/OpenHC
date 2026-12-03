@@ -179,6 +179,7 @@ private fun CategoryContent(
         SettingsCategory.PICTURE -> PictureSettingsSection(settings, screen)
         SettingsCategory.CONNECTION -> SettingsGroup(stringResource(R.string.settings_group_connection)) {
             WiredOnlySetting(wireless)
+            WiredModeSetting()
             QuickConnectSetting(wireless)
             WirelessModeSetting(wireless)
             BluetoothAddressSection(settings, systemBluetoothAddress, onReadCandidates)

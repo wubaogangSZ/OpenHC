@@ -34,9 +34,13 @@ class SilentConnectPolicyTest {
         // 安卓 8.0 以下没有本地热点、用不了无线：不管无线设置怎样，都在后台等插线。
         assertEquals(BootRoute.SILENT_WIRED, route(waitForCable = false, hotspotSupported = false))
         assertEquals(BootRoute.SILENT_WIRED, route(waitForCable = false, hotspotSupported = false, wirelessPermissionsGranted = false))
-        assertEquals(BootRoute.UI_FOR_VPN, route(waitForCable = false, hotspotSupported = false, vpnGranted = false), "照有线：缺 VPN 授权才打开界面")
+        // 自动档：没有 VPN 授权也照样后台等——有线改走用户态协议栈，不需要界面弹授权框。
+        assertEquals(BootRoute.SILENT_WIRED, route(waitForCable = false, hotspotSupported = false, vpnGranted = false))
         assertEquals(BootRoute.SILENT_WIRED, SilentConnectPolicy.wiredRoute(vpnGranted = true))
-        assertEquals(BootRoute.UI_FOR_VPN, SilentConnectPolicy.wiredRoute(vpnGranted = false))
+        assertEquals(BootRoute.SILENT_WIRED, SilentConnectPolicy.wiredRoute(vpnGranted = false))
+        // 「总是 TUN」但没有授权：后台等插线必然连不上，要打开界面让用户去授权。
+        assertEquals(BootRoute.UI_FOR_VPN, SilentConnectPolicy.wiredRoute(vpnGranted = false, tunOnly = true))
+        assertEquals(BootRoute.SILENT_WIRED, SilentConnectPolicy.wiredRoute(vpnGranted = true, tunOnly = true))
     }
 
     @Test
@@ -62,7 +66,9 @@ class SilentConnectPolicyTest {
     fun whatOnlyTheUiCanFixOpensTheUi() {
         assertEquals(BootRoute.UI_FOR_IDENTITY, route(waitForCable = true, identityLoaded = false))
         assertEquals(BootRoute.UI_FOR_IDENTITY, route(waitForCable = false, identityLoaded = false))
-        assertEquals(BootRoute.UI_FOR_VPN, route(waitForCable = true, vpnGranted = false), "VPN 授权框只能从界面弹")
+        // 自动档下缺 VPN 授权不再需要界面（改走用户态协议栈）；只有「总是 TUN」才必须去界面授权。
+        assertEquals(BootRoute.SILENT_WIRED, route(waitForCable = true, vpnGranted = false))
+        assertEquals(BootRoute.UI_FOR_VPN, route(waitForCable = true, vpnGranted = false, tunOnly = true), "「总是 TUN」缺授权时授权框只能从界面弹")
         assertEquals(BootRoute.UI_FOR_PERMISSIONS, route(waitForCable = false, wirelessPermissionsGranted = false))
         for (r in listOf(BootRoute.OPEN_UI, BootRoute.UI_FOR_IDENTITY, BootRoute.UI_FOR_VPN, BootRoute.UI_FOR_PERMISSIONS)) {
             assertTrue(r.opensUi, "$r")
@@ -197,7 +203,13 @@ class SilentConnectPolicyTest {
         vpnGranted: Boolean = true,
         wirelessPermissionsGranted: Boolean = true,
         hotspotSupported: Boolean = true,
-    ) = SilentConnectPolicy.route(true, waitForCable, identityLoaded, vpnGranted, wirelessPermissionsGranted, hotspotSupported)
+        tunOnly: Boolean = false,
+    ) = if (tunOnly) {
+        // 「总是 TUN」只影响走插线这条分支；直接调 wiredRoute 更准确。
+        SilentConnectPolicy.wiredRoute(vpnGranted, tunOnly = true)
+    } else {
+        SilentConnectPolicy.route(true, waitForCable, identityLoaded, vpnGranted, wirelessPermissionsGranted, hotspotSupported)
+    }
 
     private fun snapshot(
         wiredWaiting: Boolean = false,

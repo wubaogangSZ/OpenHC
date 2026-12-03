@@ -51,6 +51,8 @@ import io.github.gcbond.openhc.IdentityLoader
 import io.github.gcbond.openhc.R
 import io.github.gcbond.openhc.connection.ConnectionUiState
 import io.github.gcbond.openhc.connection.Notice
+import io.github.gcbond.openhc.settings.WiredNetworkMode
+import io.github.gcbond.openhc.settings.WiredNetworkPreferences
 import io.github.gcbond.openhc.connection.Phase
 import io.github.gcbond.openhc.connection.Step
 import io.github.gcbond.openhc.settings.WirelessPreferences
@@ -448,7 +450,7 @@ private fun IdleLines(
         Line(stringResource(R.string.home_connect_wired_only_note), Palette.Muted)
     } else {
         Line(stringResource(R.string.wireless_tagline) + " " + wirelessNetworkText(wireless, wifiDirect), Palette.Muted)
-        // 「快速连接」只在设置里开了才显示，说明也只在这时写：拨的是哪台，连成功过一次以后才写得出名字。
+        // 「快速回连」只在设置里开了才显示，说明也只在这时写：拨的是哪台，连成功过一次以后才写得出名字。
         if (quickConnect) {
             val context = LocalContext.current
             Line(
@@ -515,8 +517,20 @@ private fun IdleButtons(
     wirelessActions: WirelessActions,
     showQuickConnect: Boolean,
 ) {
+    val context = LocalContext.current
     when {
-        wired.notice == Notice.VpnConsentRequired -> PillButton(stringResource(R.string.action_grant_vpn), actions.onGrantVpn, wide = true)
+        // 「总是 TUN」档下授权是必须的，按钮上就不再写「可选」。
+        wired.notice == Notice.VpnConsentRequired -> PillButton(
+            stringResource(
+                if (WiredNetworkPreferences(context).mode == WiredNetworkMode.TUN) {
+                    R.string.action_grant_vpn_required
+                } else {
+                    R.string.action_grant_vpn
+                },
+            ),
+            actions.onGrantVpn,
+            wide = true,
+        )
         wired.notice is Notice.TrustStoreCorrupt ->
             PillButton(stringResource(R.string.action_reset_trust), actions.onResetTrustStore, wide = true)
         else -> {

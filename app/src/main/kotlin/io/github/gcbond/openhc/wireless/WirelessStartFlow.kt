@@ -81,7 +81,7 @@ internal class WirelessStartFlow(
     }
 
     /**
-     * 「车机主动连接」/首页「快速连接」：拨指定的那台手机。先补运行时权限，缺权限时申请完再拨
+     * 「车机主动连接」/首页「快速回连」：拨指定的那台手机。先补运行时权限，缺权限时申请完再拨
      * （[onPermissionResult] 里接着拨）。
      */
     fun reconnect(address: String, why: String = "设置页指定") {
@@ -112,7 +112,7 @@ internal class WirelessStartFlow(
             activity.shouldShowRequestPermissionRationale(it)
         }
         if (denied == null) {
-            // 是「车机主动连接」/「快速连接」申请完权限回来的：接着拨那台手机，不是开始扫码连接。
+            // 是「车机主动连接」/「快速回连」申请完权限回来的：接着拨那台手机，不是开始扫码连接。
             val pending = pendingReconnect
             if (pending != null) {
                 pendingReconnect = null

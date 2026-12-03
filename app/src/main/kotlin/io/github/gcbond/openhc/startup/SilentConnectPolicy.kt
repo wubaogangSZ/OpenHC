@@ -101,8 +101,18 @@ object SilentConnectPolicy {
         else -> BootRoute.SILENT_WIRELESS
     }
 
-    /** 改走等插线：有 VPN 授权就在后台等，没有就打开界面（授权框只能从界面弹）。 */
-    fun wiredRoute(vpnGranted: Boolean): BootRoute = if (vpnGranted) BootRoute.SILENT_WIRED else BootRoute.UI_FOR_VPN
+    /**
+     * 改走等插线。
+     *
+     * - 自动档：没有 VPN 授权也能连（改走用户态协议栈），所以一律在后台等，不必打开界面。
+     * - 「总是 TUN」档：没有授权时后台等插线必然连不上，要打开界面，让用户点到授权按钮。
+     *
+     * @param tunOnly 设置里选了「总是 TUN」。
+     */
+    fun wiredRoute(vpnGranted: Boolean, tunOnly: Boolean = false): BootRoute = when {
+        tunOnly && !vpnGranted -> BootRoute.UI_FOR_VPN
+        else -> BootRoute.SILENT_WIRED
+    }
 
     /**
      * 后台等待建立起来没有。[deadlineReached]：已经握了 [SETTLE_LIMIT_MS]。

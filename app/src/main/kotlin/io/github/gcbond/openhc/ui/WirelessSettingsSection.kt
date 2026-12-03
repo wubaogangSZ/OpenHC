@@ -126,7 +126,7 @@ internal fun ConnectOnBluetoothSetting(state: WirelessSettingsState) {
     )
 }
 
-/** 首页显示「快速连接」（默认关）：开着时首页在「开始连接」左边多一个一键回连按钮。 */
+/** 首页显示「快速回连」（默认关）：开着时首页在「开始连接」左边多一个一键回连按钮。 */
 @Composable
 internal fun QuickConnectSetting(state: WirelessSettingsState) {
     SwitchRow(

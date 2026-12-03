@@ -44,6 +44,8 @@ import io.github.gcbond.openhc.settings.AppSettings
 import io.github.gcbond.openhc.settings.AudioPreferences
 import io.github.gcbond.openhc.settings.PendingSetting
 import io.github.gcbond.openhc.settings.ReconnectReminder
+import io.github.gcbond.openhc.settings.WiredNetworkMode
+import io.github.gcbond.openhc.settings.WiredNetworkPreferences
 import io.github.gcbond.openhc.startup.BootStart
 import io.github.gcbond.openhc.startup.BootStartPolicy
 import io.github.gcbond.openhc.ui.HomeActions
@@ -175,8 +177,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         ContextCompat.registerReceiver(this, usbAttached, IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        // 回到前台时手机插着：当作刚插上。还没同意过 VPN 授权时不自动弹授权框（拒绝后回到前台会一直弹），等用户点首页的按钮。
-        controller.startIfPlugged { if (VpnConsent.isGranted(this)) requestStart(StartKind.PLUGGED) }
+        // 回到前台时手机插着、没在连接、也没在这次插入上点过停止：当作刚插上（插线优先）。
+        // 自动档没授权会走用户态协议栈、用户态协议栈档根本不碰 VPN，这两种情况不需要授权就能开始；
+        // 只有「总是 TUN」档没授权时才开始不了——那种情况不自动拉起授权页（拒绝后每次回前台都会弹），等用户点首页按钮。
+        controller.startIfPlugged {
+            if (WiredNetworkPreferences(this).mode != WiredNetworkMode.TUN || VpnConsent.isGranted(this)) {
+                requestStart(StartKind.PLUGGED)
+            }
+        }
         wireless.onAppForeground()
     }
 
@@ -275,6 +283,14 @@ class MainActivity : ComponentActivity() {
 
     private fun continueStart() {
         val kind = pendingStart ?: return
+        // 开始连接一般不问 VPN 授权：只有「总是 TUN」那一档必须要有（没有就完全连不上，不能偷偷降级），
+        // 自动档没授权会自己改走用户态协议栈，用户态协议栈档根本不碰 VPN，都没必要打断用户。
+        // 之前这里不分档位一律先 check/request，导致选了用户态协议栈也弹系统授权页，点了还等于白弹。
+        if (WiredNetworkPreferences(this).mode != WiredNetworkMode.TUN) {
+            pendingStart = null
+            dispatch(kind)
+            return
+        }
         when (val consent = VpnConsent.check(this)) {
             VpnConsent.Status.Granted -> {
                 pendingStart = null
@@ -340,7 +356,7 @@ private fun AppRoot(
         settingsOnEntry = pendingSettingsSnapshot(context, settings)
         screen = Screen.SETTINGS
     }
-    // 首页「快速连接」：和设置页「车机主动连接」走同一套（[WirelessController.reconnectPhone]），
+    // 首页「快速回连」：和设置页「车机主动连接」走同一套（[WirelessController.reconnectPhone]），
     // 区别只是不用车主手选——直接拨上次连成功的那台手机。还没连成功过任何手机时不拨，只提示先扫码连一次。
     val quickConnect = {
         val last = WirelessPreferences(context).lastPhone
@@ -349,7 +365,7 @@ private fun AppRoot(
         } else {
             Toast.makeText(context, context.getString(R.string.home_quick_connect_toast, PhoneLabel.of(context, last)), Toast.LENGTH_LONG).show()
             // 走 WirelessStartFlow：它先补权限（缺权限时申请完再拨），直接调 controller 会绕过这一步。
-            wirelessStart.reconnect(last, "首页快速连接")
+            wirelessStart.reconnect(last, "首页快速回连")
         }
     }
 
