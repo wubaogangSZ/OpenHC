@@ -545,12 +545,13 @@ class MainActivity : Activity() {
     private fun dispatch(kind: StartKind) {
         wireless.startWiredWhenAvailable(
             onBusy = { controller.reportBlocked(Notice.StartFailed(getString(R.string.wireless_notice_wireless_active))) },
-            onAvailable = {
+            onAvailable = { result ->
                 when (kind) {
                     StartKind.START, StartKind.BOOT -> controller.start()
                     StartKind.USB_ATTACHED -> controller.onUsbAttached()
                     StartKind.RESET_TRUST -> controller.resetTrustStoreAndStart()
                 }
+                controller.reportStartResult(result)
             },
         )
     }

@@ -54,6 +54,8 @@ class WirelessRunnerBridge(
 
     override fun start(nowMillis: Long) = route(begin(nowMillis))
 
+    fun dialWhileListening(address: String, name: String, now: Long) = route(session.dialWhileListening(address, name, now))
+
     override fun onListening(id: Int, port: Int, nowMillis: Long) = route(session.onListening(id, port, nowMillis))
 
     override fun onAccepted(id: Int, remoteHost: String, nowMillis: Long) =

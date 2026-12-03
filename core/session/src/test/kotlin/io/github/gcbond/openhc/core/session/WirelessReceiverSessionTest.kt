@@ -95,6 +95,7 @@ class WirelessReceiverSessionTest {
         }
 
         fun start() = record(session.start(now))
+        fun lateDial() = record(session.dialWhileListening(WirelessSynthetic.PHONE_BLUETOOTH, "Phone", now))
         fun btListening(channel: WirelessChannel, port: Int) = record(session.onListening(rfcomm.getValue(channel).id, port, now))
         fun btAccepted(channel: WirelessChannel) =
             record(session.onAccepted(rfcomm.getValue(channel).acceptId, WirelessSynthetic.PHONE_BLUETOOTH, now))
@@ -993,6 +994,18 @@ class WirelessReceiverSessionTest {
             listOf("event PhoneBluetoothConnected(地址不显示)", "rfcomm-write BLUETOOTH_CONTROL bt-connect-id"),
             d.btAccepted(WirelessChannel.BLUETOOTH_CONTROL),
         )
+    }
+
+    @Test
+    fun lateDialLeavesScanAvailableAndDoesNotInterruptAcceptedPhone() {
+        val d = Driver()
+        d.start()
+        d.btListening(WirelessChannel.BLUETOOTH_CONTROL, 17)
+        assertEquals(listOf("rfcomm-connect BLUETOOTH_CONTROL $controlUuid 按 SDP"), d.lateDial())
+        assertTrue(d.lateDial().isEmpty())
+        d.btConnectError(WirelessChannel.BLUETOOTH_CONTROL)
+        assertTrue(d.btAccepted(WirelessChannel.BLUETOOTH_CONTROL).any { it.contains("PhoneBluetoothConnected") })
+        assertTrue(d.lateDial().isEmpty())
     }
 
     @Test

@@ -425,6 +425,8 @@ class WirelessController(
 
     /** 「停止」：按顺序收尾。之后这次蓝牙连接里不再自动拨（手机蓝牙重新连上车机时再拨）。 */
     fun stop(forExit: Boolean = false) = post {
+        wiredHandoff++
+        restoreAfterFailedWired = false
         handler.removeCallbacks(homeQr)
         cancelRadioResume()
         if (forExit) {
@@ -459,6 +461,7 @@ class WirelessController(
 
     fun onHomeVisibility(visible: Boolean) = post {
         homeVisible = visible
+        if (!visible) restoreAfterFailedWired = false
         handler.removeCallbacks(homeQr)
         if (visible) handler.postDelayed(homeQr, 2000L)
     }
@@ -467,7 +470,7 @@ class WirelessController(
         if (attempt == null && !waitingForUi && !autoRetryPending && !state.value.recoveringRadio &&
             homeVisible && !explicitlyExited && !wirelessPrefs.wiredOnly && pendingAfterWired == null &&
             !wiredActive() && !phoneOnCable() && uiVisible()
-        ) begin(Kind.MANUAL, source = "首页自动显示扫码")
+        ) begin(Kind.MANUAL, source = "首页自动显示扫码", homeListener = true)
     }
 
     /**
@@ -518,15 +521,32 @@ class WirelessController(
 
     // Add By WBG 2026-12-02 20261202-01 在无线调度线程交接有线启动 Begin
     /** 权限弹窗期间手机可能已连上；以同一调度线程上的状态决定是否让出扫码等待。 */
-    fun startWiredWhenAvailable(onBusy: () -> Unit, onAvailable: () -> Unit) = post {
+    private var wiredHandoff = 0L
+    private var restoreAfterFailedWired = false
+
+    private fun restoreQrAfterWiredFailure() {
+        if (!restoreAfterFailedWired || attempt != null) return
+        restoreAfterFailedWired = false
+        if (homeVisible && uiVisible() && !explicitlyExited && !wiredActive() && !wirelessPrefs.wiredOnly)
+            begin(Kind.MANUAL, source = "有线启动失败恢复扫码", homeListener = true)
+    }
+
+    fun startWiredWhenAvailable(onBusy: () -> Unit, onAvailable: ((Boolean) -> Unit) -> Unit) = post {
         if (blocksWired) {
             onBusy()
         } else {
             handler.removeCallbacks(homeQr)
             cancelRadioResume()
             cancelAutoRetry(restoreWired = false)
+            val token = ++wiredHandoff
+            restoreAfterFailedWired = false
             yieldWaiting("首页开始有线连接")
-            onAvailable()
+            onAvailable { started -> post {
+                if (token == wiredHandoff && !started && homeVisible && (attempt == null || attempt?.stopReason == StopReason.YIELD)) {
+                    restoreAfterFailedWired = true
+                    restoreQrAfterWiredFailure()
+                }
+            } }
         }
     }
     // Add By WBG 2026-12-02 20261202-01 在无线调度线程交接有线启动 End
@@ -671,6 +691,7 @@ class WirelessController(
         dial: ReconnectTarget? = null,
         retryNumber: Int = 0,
         source: String = "用户开始",
+        homeListener: Boolean = false,
         automatic: Boolean = false,
     ) {
         if (attempt != null || explicitlyExited || state.value.recoveringRadio || wifiRecovery.running) return
@@ -780,7 +801,7 @@ class WirelessController(
         if (!requestForeground()) return blocked(kind, WirelessNotice.StartFailed(FOREGROUND_FAILED), AutoHold.FOREGROUND_UNAVAILABLE)
         val current = Attempt(
             ++attemptCounter, kind, config, adapter, identity.host, beacon, bluetoothTrigger, reconnect, resumeWiredAfter, dial,
-            carHotspot, direct, wirelessPrefs.directTestChannel, retryNumber, automatic,
+            carHotspot, direct, wirelessPrefs.directTestChannel, retryNumber, automatic, homeListener,
         )
         attempt = current
         // 点「开始」顺带拨的也记进拨号规则：自动拨号不再叠着拨这台手机。
@@ -871,7 +892,7 @@ class WirelessController(
      */
     private fun dialFromUi(why: String) {
         refreshIdleStatus(why)
-        if (attempt != null || autoRetryPending || waitingForUi || !wirelessPrefs.connectOnBluetooth || wirelessPrefs.wiredOnly) return
+        if ((attempt != null && attempt?.homeListener != true) || autoRetryPending || waitingForUi || !wirelessPrefs.connectOnBluetooth || wirelessPrefs.wiredOnly) return
         if (userStopped) {
             Log.i(TAG, "点过停止，回到界面不自动拨；手机蓝牙重新连上车机时再拨（$why）")
             return
@@ -926,6 +947,16 @@ class WirelessController(
             }
         }
         if (attempt != null || waitingForUi) {
+            val listener = attempt
+            if (automatic && listener != null && listener.homeListener && !listener.lateDialIssued && isWaiting(listener) &&
+                !userStopped && !waitingForUi && homeVisible && uiVisible() && wirelessPrefs.connectOnBluetooth &&
+                !wirelessPrefs.wiredOnly && !wiredActive() && !phoneOnCable() && address.equals(wirelessPrefs.lastPhone, true) && canDial(address)) {
+                val name = BluetoothStatus.adapter(app)?.let { phoneName(it, address) } ?: fallbackPhoneName(address)
+                listener.lateDialIssued = true
+                triggers.commitDial(address, SystemClock.elapsedRealtime())
+                DiagnosticLog.log(TAG, "[${listener.id}] 最近手机蓝牙已连接，保留首页二维码并补拨一次")
+                listener.runner.submit { now -> listener.bridge.dialWhileListening(address, name, now) }
+            }
             Log.i(TAG, "已经有连接在进行或在等界面，不拨手机（$why）")
             return
         }
@@ -1193,7 +1224,9 @@ class WirelessController(
         val directTestChannel: Int = 0,
         val retryNumber: Int = 0,
         val automatic: Boolean = false,
+        val homeListener: Boolean = false,
     ) {
+        var lateDialIssued = false
         /** 投屏开始过。 */
         var projected = false
         var authenticated = false
@@ -1477,6 +1510,10 @@ class WirelessController(
 
     /** 一次连接收尾之后：回到空闲（更新空闲说明、退出前台）。 */
     private fun afterAttempt(current: Attempt) {
+        if (current.stopReason == StopReason.YIELD && restoreAfterFailedWired) {
+            restoreQrAfterWiredFailure()
+            if (attempt != null) return
+        }
         if (homeVisible && current.projected && current.stopReason == null) {
             handler.removeCallbacks(homeQr)
             handler.postDelayed(homeQr, 2000L)

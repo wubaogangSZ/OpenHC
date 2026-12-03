@@ -239,6 +239,17 @@ class WirelessReceiverSession internal constructor(
         }
     }
 
+    /** A late classic-Bluetooth link can race a QR scan. Decide on the protocol thread. */
+    fun dialWhileListening(address: String, name: String, nowMillis: Long): List<WirelessOutput> {
+        if (ended || controlListener == null || nearby != null || pendingDial != null || reconnect != null) return emptyList()
+        return session(nowMillis) { out ->
+            pendingDial = ReconnectTarget(address, name.toByteArray(Charsets.UTF_8))
+            val ep = newEndpoint(WirelessChannel.BLUETOOTH_CONTROL, listener = false)
+            dialEndpoint = ep
+            out.add(WirelessAction.ConnectRfcomm(ep.id, WirelessChannel.BLUETOOTH_CONTROL, address, NearbySession.BLUETOOTH_SERVICE_UUID, null))
+        }
+    }
+
     /** 监听已开好：TCP 监听交实际端口；RFCOMM 监听交通道号（拿不到交 0）。 */
     fun onListening(id: Int, port: Int, nowMillis: Long): List<WirelessOutput> = session(nowMillis) { out ->
         val ep = endpoints[id]

@@ -138,6 +138,9 @@ class ConnectionController(context: Context) {
     /** 首页「开始」。 */
     fun start() = post { onStartRequest(StartTrigger.BUTTON) }
 
+    /** Queued after the wired start request on this same worker, including early failures. */
+    fun reportStartResult(result: (Boolean) -> Unit) = post { result(state.value.active) }
+
     /** 应用被「设备接入」拉起（插线）。手机重新枚举也会走到这里，按 [StartPolicy] 忽略。 */
     fun onUsbAttached() = post { onStartRequest(StartTrigger.USB_ATTACH) }
 
