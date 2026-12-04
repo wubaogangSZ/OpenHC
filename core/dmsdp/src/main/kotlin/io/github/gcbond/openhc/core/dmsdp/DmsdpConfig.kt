@@ -40,6 +40,12 @@ class DmsdpConfig(
      * 有交集就回这条 102，按「显示在前、这里的顺序在后」逐条回。
      */
     val additionalServices: List<Service> = emptyList(),
+    /**
+     * 实验：把服务声明里还空着的类型号（[PROBE_SERVICE_TYPES]）都声明出去，看手机为通话音频会触发哪一个。
+     * 手机的 104 掩码是 `0x33f`（要 1、2、3、4、5、6、8、9），我们一直只声明 2（麦克风）、4（扬声器）、8（显示），
+     * 通话时手机从不往这边送声音。默认关，只在排查「通话转车机」时打开；打开后日志里会多出几条服务声明。
+     */
+    val probeServiceTypes: Boolean = false,
     /** 文件分享；null（默认）表示不处理，管理消息原样以 [DmsdpEvent.UnhandledDeviceData] 交出。 */
     val fileShare: FileShare? = null,
     /** OPTIONS 里是否声明支持 UDP 保活（`UdpKA: 1`）。最终用哪种由手机选。 */
@@ -231,6 +237,19 @@ class DmsdpConfig(
          * 播报前后发分流焦点消息）；策略串 `8:4096:1` 照实测能分流的取值，改了手机就不再按这个方式分。
          */
         const val MULTI_BUS_EXTEND_INFO = "{\"MultiAudioBusCap\":\"true\",\"MultiAudioBusPolicy\":\"8:4096:1\"}"
+
+        /**
+         * 通话扬声器（数据会话消息里的服务类型是 10，见 `ControlChannelAudio.SERVICE_CALL_SPEAKER`）。
+         * 服务声明里用几号还没确认：手机 104 掩码 `0x33f` 里空着的只有 1、3、5、6、9，10 不在掩码里，
+         * 说明声明号和数据会话号不同（扬声器也是 4 → 3）。候选按「扬声器 4→3 的差 1」推，9 最像。
+         * 用 [probeServiceTypes] 在实机上试出来之前，不要默认打开。
+         */
+        const val SERVICE_TYPE_CALL_SPEAKER = 9
+        const val CALL_SPEAKER_SERVICE_ID = "callspeaker1"
+
+        /** [probeServiceTypes] 打开时要额外声明的类型号：104 掩码里我们要的、却一直没声明的那些位。 */
+        val PROBE_SERVICE_TYPES = intArrayOf(1, 3, 5, 6, 9)
+
         private val MAC = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
     }
 }

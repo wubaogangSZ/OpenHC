@@ -15,6 +15,8 @@ import androidx.core.content.ContextCompat
 import io.github.gcbond.openhc.IdentityLoader
 import io.github.gcbond.openhc.OpenHcApp
 import io.github.gcbond.openhc.audio.AudioOutput
+import io.github.gcbond.openhc.audio.MicInput
+import io.github.gcbond.openhc.audio.MicPermission
 import io.github.gcbond.openhc.connection.BluetoothAddressPolicy
 import io.github.gcbond.openhc.connection.BluetoothSource
 import io.github.gcbond.openhc.connection.CarHome
@@ -527,6 +529,8 @@ class WirelessController(
         Log.i(TAG, "画布 ${display.width}x${display.height}（全屏${if (fullScreen) "开" else "关"}）")
         val clarity = ClarityPreferences(app).clarity
         val audio = AudioPreferences(app).toSettings()
+        val mic = AudioPreferences(app).micSettings(MicPermission.granted(app))
+        val probeServices = AudioPreferences(app).probeServiceTypes
         val beacon = if (kind == Kind.RECONNECT) null else beaconPlan(kind, adapter)
         if (kind == Kind.AUTO && beacon == null) {
             return blocked(kind, WirelessNotice.StartFailed("发不了 BLE 广播"), AutoHold.ADVERTISING_UNSUPPORTED)
@@ -542,6 +546,8 @@ class WirelessController(
                 mediaKeyInput = MediaKeyPreferences(app).enabled,
                 timeouts = WirelessNetworkPlan.timeouts(),
                 audio = audio,
+                mic = mic,
+                probeServiceTypes = probeServices,
             )
         } catch (e: IllegalArgumentException) {
             return blocked(kind, WirelessNotice.StartFailed("配置不合法：${e.message}"), AutoHold.START_FAILED)
@@ -980,7 +986,13 @@ class WirelessController(
             wireless = true,
             mediaFocusChanged = { held -> MediaKeys.mediaFocus(keys, held) },
         ) { change -> runner.submit { bridge.sendAudioFocus(change) } }
-        val session: WirelessReceiverSession = WirelessReceiverSession(config, sink, audio)
+        /**
+         * 车机麦克风入口：之前无线路径只把 [audio] 传下去、没传麦克风，手机开了麦克风会话车机却没人采集
+         * （日志里只有 MicSessionEstablished，没有任何 OpenHC-Mic 记录），微信语音只能靠手机自己的麦克风，
+         * 车机扬声器的声音被手机麦克风收进去再送回来，就成了回音。有线一直有传，无线漏了。
+         */
+        val mic: MicInput = MicInput(app, AUDIO_ID_BASE + id)
+        val session: WirelessReceiverSession = WirelessReceiverSession(config, sink, audio, mic)
         private val results = RunnerResults()
         val executor = WirelessPlatformExecutor(
             openRfcomm = { name, uuid, events -> RfcommServer(adapter, name, uuid, events, "OpenHC-Rfcomm-$id") },
@@ -1062,6 +1074,15 @@ class WirelessController(
             results.runner = runner
             results.bridge = bridge
             bridge.attach(runner)
+            // 车机麦克风采到的声音经协议线程送给手机。之前无线路径漏了这一步（只在有线 ConnectionController 里接过），
+            // 结果是手机开了麦克风会话、车机也采了音，却一个字节都没送出去：手机等不到车机麦克风的声音，
+            // 就退回用手机自己的麦克风，车机扬声器放出来的声音又被手机麦克风收进去送回来，成了回音。
+            mic.attach { bytes, done ->
+                runner.submit { now ->
+                    done()
+                    bridge.sendMicAudio(bytes, 0, bytes.size, now)
+                }
+            }
         }
     }
 
@@ -1214,6 +1235,7 @@ class WirelessController(
         current.runner.close()
         // 2. 声音、解码器：执行器停了就不会再有回调；关闭超时、强行放弃时协议线程可能还在建解码器，见 [Attempt.decoderLock]。
         current.audio.close()
+        current.mic.close()
         val decoder = synchronized(current.decoderLock) {
             current.sink.target = null
             mutableDecoder.value = null

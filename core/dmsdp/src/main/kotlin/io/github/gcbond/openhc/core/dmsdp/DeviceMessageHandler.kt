@@ -153,7 +153,26 @@ internal class DeviceMessageHandler(
             )
         }
         list += config.additionalServices
+        if (config.probeServiceTypes) list += probeServices()
         return list
+    }
+
+    /**
+     * 实验用：把 104 掩码里我们没声明的类型号都声明出去，每个都挂上与扬声器相同的属性和能力，
+     * 让手机把它们当成能收声音的服务。通话时看哪个类型号被触发（日志里会出现 `ServiceID: probeN`
+     * 的 `SET_PARAMETER`），就知道通话扬声器该用几号。见 [DmsdpConfig.probeServiceTypes]。
+     */
+    private fun probeServices(): List<DmsdpConfig.Service> = DmsdpConfig.PROBE_SERVICE_TYPES.map { type ->
+        DmsdpConfig.Service(
+            serviceType = type,
+            serviceId = "probe$type",
+            properties = buildJsonObject {
+                put("2005", "")
+                put("2004", "")
+                put("2003", "")
+                put("2102", speakerProfile())
+            },
+        )
     }
 
     fun serviceObject(service: DmsdpConfig.Service): JsonObject = buildJsonObject {

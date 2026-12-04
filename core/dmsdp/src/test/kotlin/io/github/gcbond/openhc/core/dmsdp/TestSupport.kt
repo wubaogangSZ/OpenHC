@@ -40,6 +40,7 @@ internal object Synthetic {
         additionalServices: List<DmsdpConfig.Service> = emptyList(),
         speaker: DmsdpConfig.Speaker? = null,
         phoneVersion: String? = null,
+        probeServiceTypes: Boolean = false,
     ) = DmsdpConfig(
         host = host(name),
         deviceId = SELF_ID,
@@ -50,6 +51,7 @@ internal object Synthetic {
         speaker = speaker,
         additionalServices = additionalServices,
         phoneVersion = phoneVersion,
+        probeServiceTypes = probeServiceTypes,
     )
 }
 

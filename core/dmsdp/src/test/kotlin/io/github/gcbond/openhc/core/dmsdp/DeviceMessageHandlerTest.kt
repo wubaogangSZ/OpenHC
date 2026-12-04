@@ -124,6 +124,21 @@ class DeviceMessageHandlerTest {
         }
     }
 
+    /**
+     * 服务声明探测：打开后把 104 掩码里我们没声明的类型号（1、3、5、6、9）都声明出去，
+     * 每个挂上扬声器同样的属性和能力。默认关时一个都不多声明。
+     */
+    @Test
+    fun probeServicesAreDeclaredOnlyWhenEnabled() {
+        val off = DeviceMessageHandler(Synthetic.config(probeServiceTypes = false))
+        assertEquals(listOf("display1"), (off.run(hex("e80000003f")).events.single() as DmsdpEvent.ServicesRequested).answeredServiceIds)
+
+        val on = DeviceMessageHandler(Synthetic.config(probeServiceTypes = true))
+        val mask = "e8" + "0000033f"  // 手机实测的掩码：要 1、2、3、4、5、6、8、9
+        val answered = (on.run(hex(mask)).events.single() as DmsdpEvent.ServicesRequested).answeredServiceIds
+        assertEquals(listOf("display1", "probe1", "probe3", "probe5", "probe6", "probe9"), answered)
+    }
+
     @Test
     fun peerServiceStatusAndDisconnectNotifications() {
         val exchange = DeviceMessageHandler(Synthetic.config())

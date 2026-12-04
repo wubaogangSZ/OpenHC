@@ -11,6 +11,8 @@ import io.github.gcbond.openhc.core.dmsdp.audio.AudioRoute
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamInfo
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
+import io.github.gcbond.openhc.core.dmsdp.audio.ControlAudioSupersede
+import io.github.gcbond.openhc.core.dmsdp.audio.LaneRouteStickiness
 import io.github.gcbond.openhc.core.dmsdp.audio.PcmByteOrder
 import io.github.gcbond.openhc.core.dmsdp.audio.PhoneAudioFocus
 import io.github.gcbond.openhc.core.dmsdp.audio.PhoneCallPhase
@@ -92,6 +94,12 @@ internal class AudioOutput(
 
     /** 最近一次收到控制连接上的声音的时间（elapsedRealtime）；在 [lock] 里读写。 */
     private var lastControlAudioAt = Long.MIN_VALUE / 2
+
+    /** 最近一次收到数据连接上声音的时间（elapsedRealtime），从没收到过是 [ControlAudioSupersede.NEVER]；在 [lock] 里读写。 */
+    private var lastDataAudioAt = ControlAudioSupersede.NEVER
+
+    /** 因为数据连接已经在送、丢掉控制连接那一路声音的包数（只记第一包和统计行）。 */
+    private var supersededPackets = 0L
     private var focus: AudioFocusController? = null
     private var closed = false
     private var muted = 0L
@@ -108,13 +116,18 @@ internal class AudioOutput(
     /**
      * 一个播放器对应的一路声音。[lane] 是这一路的编号（[AudioPacket.lane]，见 [AudioBus.lane]）：手机往一路声音里混进
      * 提示音之类时，SSRC 高 16 位的用途会变（例如 1 → 4097、1 → 0），SSRC 的附加标志位也会来回换，这些都还是同一路，
-     * 要接着用原来的播放器，不然会同时有两个播放器交替放空。载荷带包尾路号时只按包尾分路。用途变了要换声道时 [route]
-     * 不同，照样分开。
+     * 要接着用原来的播放器，不然会同时有两个播放器交替放空。载荷带包尾路号时只按包尾分路。
+     *
+     * [route] 不参与查找，只用来给日志取名字和记这一路当前的声道：微信语音这类 VoIP 的用途位会在一句话中间
+     * 在 2（通话）和 0（不带）之间来回抖，拿 route 当 key 会建出两个播放器、把同一份声音切成两半，
+     * 听感是一句话重复好几遍（实测踩到）。真的换了声道（例如第 0 路从导航换成语音助手）由 [streamFor] 重建。
      */
-    private data class StreamKey(val dataSessionId: String, val lane: Long, val route: AudioRoute)
+    private data class StreamKey(val dataSessionId: String, val lane: Long, val route: AudioRoute = AudioRoute.MEDIA)
 
     /** 一路声音。[sounding] 跟着播放器的「开始出声 / 放空」走，焦点按它算这个用途还在不在响。 */
     private inner class Stream(val key: StreamKey, val usage: AudioUsage) : AudioPlayer.Listener {
+        /** 建出来的时刻（[SystemClock.elapsedRealtime]），用途抖动窗口从这里算。 */
+        val bornAt = SystemClock.elapsedRealtime()
         lateinit var player: AudioPlayer
         var packets = 0L
         private var sounding = false
@@ -212,8 +225,30 @@ internal class AudioOutput(
                 if (muted == 1L) Log.w(TAG, "[$attemptId] 载荷不像声音（多半还有一层没解开），静音不放；看分帧识别的日志和抓包")
                 return
             }
+            val control = packet.stream.dataSessionId.startsWith(AudioStreamInfo.CONTROL_SESSION_ID)
+            val now = SystemClock.elapsedRealtime()
+            if (control) {
+                lastControlAudioAt = now
+            } else {
+                lastDataAudioAt = now
+            }
+            // 数据连接已经在送声音时，控制连接那一路送的是同一份声音，丢掉，免得两个播放器各放一遍（见 ControlAudioSupersede）。
+            if (ControlAudioSupersede.drop(control, now, lastDataAudioAt)) {
+                supersededPackets++
+                if (supersededPackets == 1L) {
+                    // 之前从控制连接建出来的播放器也一起关掉：它里面还攒着同一份声音的旧数据，留着会继续放一遍。
+                    val dup = streams.values.filter { it.key.dataSessionId.startsWith(AudioStreamInfo.CONTROL_SESSION_ID) }
+                    for (stream in dup) streams.remove(stream.key)
+                    stale += dup
+                    Log.i(
+                        TAG,
+                        "[$attemptId] 数据连接已经在送声音，控制连接那一路是重复的，丢掉不放" +
+                            if (dup.isEmpty()) "（累计在统计里）" else "（关掉控制连接的 ${dup.size} 个播放器）",
+                    )
+                }
+                return
+            }
             val stream = streamFor(packet, stale) ?: return
-            if (packet.stream.dataSessionId.startsWith(AudioStreamInfo.CONTROL_SESSION_ID)) lastControlAudioAt = SystemClock.elapsedRealtime()
             val target = stream.player
             when (packet.codec) {
                 AudioCodec.PCM -> target.queuePcm(
@@ -224,9 +259,10 @@ internal class AudioOutput(
             stream.packets++
             if (stream.packets % STATS_EVERY == 0L) {
                 val underruns = target.trackUnderruns?.let { "，音轨欠载 $it 次" } ?: ""
+                val dup = if (supersededPackets > 0) "，控制连接重复丢 $supersededPackets 包" else ""
                 Log.i(
                     TAG,
-                    "[$attemptId] ${stream.label()}已送进播放器 ${stream.packets} 包（静音 $muted）；${target.latency ?: "延迟还没测到"}；" +
+                    "[$attemptId] ${stream.label()}已送进播放器 ${stream.packets} 包（静音 $muted$dup）；${target.latency ?: "延迟还没测到"}；" +
                         "起播压回丢 ${target.startTrimmedMillis}ms，削峰丢 ${target.trimmedMillis}ms（${target.trimmedChunks} 块），" +
                         "突发超限丢 ${target.droppedMillis}ms，放空 ${target.starvations} 次$underruns",
                 )
@@ -353,10 +389,19 @@ internal class AudioOutput(
      */
     private fun streamFor(packet: AudioPacket, stale: MutableList<Stream>): Stream? {
         val info = packet.stream
-        val key = StreamKey(info.dataSessionId, packet.lane, packet.route)
-        streams[key]?.let { existing ->
-            if (existing.player.format.encoding == encodingOf(packet.codec)) return existing
-            streams.remove(key)
+        // 一路声音一个播放器，路号就够（同一路里 SSRC 会变）。route 不参与查找，原因见 StreamKey。
+        val laneKey = StreamKey(info.dataSessionId, packet.lane)
+        streams[laneKey]?.let { existing ->
+            val sameEncoding = existing.player.format.encoding == encodingOf(packet.codec)
+            // 微信语音这类 VoIP 会在一句话中间来回切「2 通话」和「0 不带」，规则见 LaneRouteStickiness。
+            val route = LaneRouteStickiness.route(
+                currentRoute = existing.key.route,
+                packetRoute = packet.route,
+                usage = packet.usage,
+                ageMillis = SystemClock.elapsedRealtime() - existing.bornAt,
+            )
+            if (sameEncoding && route == existing.key.route) return existing
+            streams.remove(laneKey)
             stale += existing
         }
         if (info.dataSessionId in unsupportedSessions) return null
@@ -370,7 +415,7 @@ internal class AudioOutput(
             return unsupported(info, e.message ?: "格式不支持")
         }
         val usage = usageOf(packet.route)
-        val stream = Stream(key, usage)
+        val stream = Stream(laneKey.copy(route = packet.route), usage)
         // 播视频时音乐用专门的中等厚度参数（[videoTuning]）：默认那套太薄会欠载抢拍，
         // 纯音乐那套太厚又差一秒。纯听音乐时照旧，无线再多垫一点。
         val videoThin = videoActive && usage == AudioUsage.MEDIA
@@ -382,7 +427,7 @@ internal class AudioOutput(
         }
         stream.player = AudioPlayer(format, stream, chosen, usage)
         volumes[usage]?.let { stream.player.setVolume(it) }
-        streams[key] = stream
+        streams[laneKey] = stream
         Log.i(
             TAG,
             "[$attemptId] 建播放器：${stream.label()}，$format，音轨用途 ${usage.label}" +
@@ -414,6 +459,7 @@ internal class AudioOutput(
 
         /** 每一路每这么多包记一行统计（媒体 AAC 约 10 秒）。 */
         const val STATS_EVERY = 500L
+
 
         /** 无线时音乐和导航多攒的毫秒数：车机扫描 WiFi 时投屏信道一次停 0.1～0.3 秒，留点余量。 */
         const val WIRELESS_CUSHION_MILLIS = 300

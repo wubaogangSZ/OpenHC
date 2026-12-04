@@ -234,11 +234,15 @@ class ConnectionController(context: Context) {
     /**
      * 投屏视图换算好的触摸（主线程）。回控就绪前不发；发送在协议线程上做，异常就地接住：
      * 任务里抛出的异常会让整个执行器退出。
+     *
+     * 必须走 [Attempt.post] 而不是直接 `runner.submit`：用户态协议栈模式下 [Attempt.runner] 从未启动，
+     * 真正在跑的是手机切成 USB 网卡之后才建的 [Attempt.usbRunner]。直接投给 runner 的话任务永远不执行，
+     * 表现就是「画面能看、触摸完全没反应」（406 实测踩到）。
      */
     fun sendInput(input: HiSightInput) {
         val current = inputTarget ?: return
         if (!current.inputReady) return
-        current.runner.submit {
+        current.post {
             try {
                 current.session.sendInput(input)
             } catch (e: IllegalStateException) {
@@ -360,6 +364,7 @@ class ConnectionController(context: Context) {
         val audio = AudioPreferences(app).toSettings()
         val micGranted = MicPermission.granted(app)
         val mic = AudioPreferences(app).micSettings(micGranted)
+        val probeServices = AudioPreferences(app).probeServiceTypes
         val config = try {
             ReceiverConfig(
                 identity = identity,
@@ -373,6 +378,7 @@ class ConnectionController(context: Context) {
                 mediaKeyInput = MediaKeyPreferences(app).enabled,
                 audio = audio,
                 mic = mic,
+                probeServiceTypes = probeServices,
             )
         } catch (e: IllegalArgumentException) {
             return block(Notice.StartFailed("配置不合法：${e.message}"))
@@ -392,6 +398,7 @@ class ConnectionController(context: Context) {
         )
         Log.i(TAG, "第 ${current.id} 次连接的清晰度：${clarity.key}，声明码率 ${VideoClarity.describe(config.display.bitrate)}")
         Log.i(TAG, "第 ${current.id} 次连接的声音设置：${audio ?: "关（不声明扬声器）"}")
+        if (probeServices) Log.i(TAG, "第 ${current.id} 次连接：已打开服务声明探测（额外声明 1、3、5、6、9），用来查通话音频走哪个服务")
         Log.i(
             TAG,
             "第 ${current.id} 次连接的车机麦克风：" +
