@@ -82,6 +82,7 @@ class WirelessReceiverSessionTest {
                 is SessionAction.OpenUdp -> "udp ${c.localHost} -> ${c.remoteHost}:${c.remotePort}"
                 is SessionAction.BindUdp -> "bind-udp ${c.channel} ${c.localHost}:${c.localPort}"
                 is SessionAction.SendDatagram -> "datagram ${c.bytes.text()}"
+                is SessionAction.SendDatagramTo -> "datagram-to ${c.host}:${c.port} ${c.bytes.text()}"
                 is SessionEvent.Diagnostic -> "diag"
                 is SessionEvent -> "event $c"
             }
@@ -865,6 +866,32 @@ class WirelessReceiverSessionTest {
     }
 
     @Test
+    fun reconnectKeepsScanningWhenPhoneClosesSystemServiceChannel() {
+        // 扫描时先撞上手机的系统服务通道（PBAP 读通讯录、MAP 读短信、HFP 通话）：手机会弹授权框，
+        // 用户点「不允许」后手机直接关连接。这不是「手机不同意连 OpenHC」，只是这条通道不对，
+        // 必须接着试下一个通道，不能结束整轮扫描（P9 实测：以前一结束就再也连不上，只能取消配对重来）。
+        val d = Driver()
+        d.startReconnect()
+        d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
+        val out = d.btClosed(WirelessChannel.BLUETOOTH_CONTROL)
+        assertTrue(out.any { it.contains("rfcomm-connect") && it.contains("通道 30") }, out.toString())
+        assertTrue(d.outputs.none { it is WirelessEvent.Ended }, out.toString())
+    }
+
+    @Test
+    fun reconnectKeepsScanningWhenSystemServiceChannelErrors() {
+        // 撞上系统服务通道时手机也可能不关连接、而是让读写出错：同样接着试下一个通道。
+        val d = Driver()
+        d.startReconnect()
+        d.btConnectError(WirelessChannel.BLUETOOTH_CONTROL) // 不加密 → 加密
+        d.btConnectError(WirelessChannel.BLUETOOTH_CONTROL) // 加密 → 通道 30
+        d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
+        val out = d.btConnectError(WirelessChannel.BLUETOOTH_CONTROL)
+        assertTrue(out.any { it.contains("rfcomm-connect") && it.contains("通道 29") }, out.toString())
+        assertTrue(d.outputs.none { it is WirelessEvent.Ended }, out.toString())
+    }
+
+    @Test
     fun reconnectEndsWhenPhoneNeverAnswers() {
         val d = Driver()
         d.startReconnect()
@@ -913,6 +940,49 @@ class WirelessReceiverSessionTest {
         // 关掉当前通道后要立刻发起下一个通道号的连接，而不是直接结束。
         assertTrue(afterClose.any { it.contains("rfcomm-connect") && it.contains("通道 30") }, afterClose.toString())
         assertTrue(afterClose.none { it.startsWith("Ended") }, afterClose.toString())
+    }
+
+    @Test
+    fun rememberedChannelForgottenWhenClosedAfterConnect() {
+        // 记住的通道号（6）能连上，但手机 1 秒后关掉：这个号已经不对了（手机端 App 重启过，通道号被别的
+        // 服务占了，或者干脆撞上了 PBAP/MAP 这类系统服务通道）。要通知调用方忘掉它，否则下次回连还会先在这个
+        // 号上白撞一次——撞上系统服务通道时手机上还得再弹一次授权框，让用户白点一次「不允许」。
+        val d = Driver()
+        d.startReconnect("Phone", channel = 6)
+        d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
+        val out = d.btClosed(WirelessChannel.BLUETOOTH_CONTROL)
+        assertTrue(out.toString().contains("event RememberedChannelStale(通道 6 已失效)"), out.toString())
+        // 忘了以后照旧往下扫，别结束会话。
+        assertTrue(out.any { it.contains("rfcomm-connect") && it.contains("通道 30") }, out.toString())
+        assertTrue(d.outputs.none { it is WirelessEvent.Ended }, out.toString())
+    }
+
+    @Test
+    fun rememberedChannelForgottenWhenHandshakeTimesOut() {
+        // 记住的通道号连上了、但 5 秒内握手不成（撞上系统服务通道的另一种表现）：加密重试仍不成，
+        // 转逐通道扫描时同样要把这个号忘掉，别下次回连又先撞它一次。
+        val d = Driver()
+        d.startReconnect("Phone", channel = 6)
+        d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
+        // 第一次超时：先改用加密链路重连（这一步还没转逐通道扫描，不该报失效）。
+        val secure = d.btHandshakeTimeout()
+        assertTrue(secure.none { it.contains("RememberedChannelStale") }, secure.toString())
+        // 加密链路连上后还是握手不成：这才转逐通道扫描，同时把记住的号忘掉。
+        d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
+        val out = d.btHandshakeTimeout()
+        assertTrue(out.toString().contains("event RememberedChannelStale(通道 6 已失效)"), out.toString())
+        assertTrue(out.any { it.contains("rfcomm-connect") && it.contains("通道 30") }, out.toString())
+    }
+
+    @Test
+    fun scannedChannelIsNotReportedStale() {
+        // 逐通道扫描时试的那些号本来就没记住（是现试的），不该报「记住的通道失效」——那会让调用方
+        // 白删一次设置（虽然删了也没坏处，但语义不对，日志也会误导人）。
+        val d = Driver()
+        d.startReconnect()
+        d.btConnected(WirelessChannel.BLUETOOTH_CONTROL)
+        val out = d.btClosed(WirelessChannel.BLUETOOTH_CONTROL)
+        assertTrue(out.none { it.contains("RememberedChannelStale") }, out.toString())
     }
 
     @Test

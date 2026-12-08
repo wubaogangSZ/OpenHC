@@ -1,5 +1,95 @@
 # 更新记录
 
+## 0.3.8-android6（418）
+
+**本版说明：0.3.7 没有单独发布过，直接合并升级到了 0.3.8。**
+
+上一个正式发布的安卓 6 版本是 0.3.6-android6（415）。之后的 0.3.7-android6（416）只在本机验证过、
+没有打 tag 也没有发 Release，所以 0.3.7 的内容（车机侧通话音频、语音助手音量档、快速回连扫描中途放弃）
+和本版新增的改动一起，作为 0.3.8 一次性发布。本版相对 0.3.6 的差别包含下面全部内容。
+
+### 通话中车机音量键不起作用
+
+通话那一路按 `USAGE_VOICE_COMMUNICATION` 建音轨（车机要靠它做回声消除的参考信号），系统把它算在
+`STREAM_VOICE_CALL` 上。但我们没有走真正的通话模式（不调 `AudioManager.setMode`），车机以为在放媒体，
+音量键只调 `STREAM_MUSIC`。
+
+rk3399（安卓 7.1.2）实测：通话中按三次音量加，`STREAM_MUSIC` 从 1 变到 3，`STREAM_VOICE_CALL` 一直是 1，
+通话声音大小完全动不了；而 `STREAM_VOICE_CALL` 在这台车机上默认只有 1/15，听起来本来就偏小。
+
+现在通话声音在响时，前台窗口把音量键接住，改成调 `STREAM_VOICE_CALL`，并让系统弹出音量条作为反馈；
+其余情况照旧交还系统调媒体音量。判断「在通话」有两个来源，任一为真即算：
+
+- 手机报的通话状态（来电、通话中）—— 主要依据；
+- 通话那一路的音轨正在响 —— 兜底，手机不报通话状态时也能拦住（微信语音这类 VoIP 走这条）。
+
+按下时调一次、抬起直接吃掉，自动重复的按下不重复调。连接收尾时撤掉标记，音量键立刻交还系统。
+
+补 10 个单元测试（来源组合、幂等、收尾清理、音量键识别与调向）。
+
+### 快速回连：记住的通道号连上后被放弃，也要忘掉它
+
+
+### 快速回连：记住的通道号连上后被放弃，也要忘掉它
+
+`retryChannelFallback` 只在「按记住的通道号连不上」（`connect` 直接失败）时清号。如果这个号能连上、但手机
+随即关掉连接（撞上 PBAP/MAP 这类系统服务通道，用户在手机上点了「不允许」），或者连上后 5 秒握手不成，
+走的是 `retryByChannel` 逐通道扫描，那条路并不通知调用方忘掉记住的号。
+
+后果不是连不上（扫描会继续、最终能连上），而是每次快速回连都先在这个错号上白撞一次；撞上系统服务通道时
+手机上还要再弹一次「是否允许访问短信和通话记录」，让用户白点一次「不允许」。
+
+现在 `retryByChannel` 放弃当前通道时，若这个通道正是记住的那个（`startFromChannel`），顺手发一次
+`RememberedChannelStale` 让调用方清掉设置，语义和「连不上」那条路径一致。逐通道扫描时现试出来的号不会被
+误报成「记住的通道失效」。
+
+补三个单元测试：被关闭后忘掉、握手超时后忘掉（先走一次加密链路重试）、扫描试出来的号不报失效。
+
+## 0.3.7-android6（416，未单独发布，内容已并入 0.3.8）
+
+把 android4 分支 0.3.7-android4（322）打通的车机侧通话音频同步过来，另修语音助手音量档、快速回连扫描中途放弃。
+
+### 通话音频：车机能听能说（同步 android4 322）
+
+车机侧的虚拟 Modem 双向通路一直没打通：手机侧 `AudioAbstractExecutor.getModemService()` 只看车机有没有声明
+`virmodemmic1`（服务类型 256）和 `virmodemspeaker1`（512），缺了就直接放弃改走 HFP，日志是
+`change hfp to mobile mic service list is empty`。
+
+这一版补上整条链路：
+
+- `DmsdpConfig` 成对声明 256/512，`DeviceMessageHandler` 带 `virmodemmic1`/`virmodemspeaker1` 两个服务 ID；
+- 新增 `VirtualModemSession`（下行扬声器 + 上行麦克风）与 `VirtualModemMessages`（523 能力询问）；
+- 上行在 `onMicSetup` 回 200 后立刻开始送，不等手机先发包（UDP 是车机 bind 出来的监听口）；
+- `ReceiverSession.sendMicAudio` 不再要求媒体麦克风的 TCP 连接存在，之前它把这层检查当门，声音全被静默丢掉；
+- 上行 `Codec` 头改用 `compressedFlag` 编号（1=压缩/AAC、0=PCM）。这里有两套编号，`paraValue` 是
+  0=AAC、1=PCM，用错就是「包发出去了但对方听不到」；
+- `UsbSocketRunner` 补 `sendDatagramTo`（用户态协议栈 `stack.sendUdp`），有线路径同样能送麦克风。
+
+实测（rk3399，安卓 7.1.2）：无线双向通话正常，对方能听到车机麦克风、车机也能听到对方。
+
+### 修语音助手（小艺）比音乐小声（416）
+
+`AudioUsage.ASSISTANT` 在安卓 8.0 以下退回的是 `USAGE_ASSISTANCE_SONIFICATION`，系统把它映射成
+`STREAM_SYSTEM`。实测 rk3399 上 `STREAM_SYSTEM` 是 5/15、`STREAM_MUSIC` 是 11/15，
+`dumpsys media.audio_flinger` 里那一路的 Type 是 1（就是 `STREAM_SYSTEM`），所以手机把助手音量调得和音乐一样，
+车机上还是明显偏小。
+
+改成低版本退回 `USAGE_MEDIA`（内容类型仍是语音），跟音乐同一个音量档；手机端助手音量的设置直接生效。
+改完 `dumpsys media.audio_flinger` 里两路音轨都是 Type 3（`STREAM_MUSIC`）。
+
+### 快速回连：扫描撞上手机系统服务通道不再放弃
+
+RFCOMM 通道号 1～30 是手机全系统共享的，PBAP（读通讯录）、MAP（读短信）、HFP（通话）各占一个。车机按通道号
+扫描时必然先撞上这些通道，手机会弹「是否允许访问短信和通话记录」，用户点「不允许」时手机直接关连接。
+以前这种情况会结束整轮扫描（P9 实测：一结束就再也连不上，只能取消配对重来）。
+
+新增 `continueScanningAfterRejected`：只要这条通道上 OpenHC 的握手还没走通（`authRequestedAt` 为 0）、
+手机也没在等确认，就换下一个通道继续试，不结束会话；真的握手成了之后才被关，才按「手机不同意」结束。
+
+### 清理
+
+去掉 408 加进来的 `probeServiceTypes` 调试开关整条链路（真因已定位，不再需要这个排查工具）。
+
 ## 0.3.5-android6（2026-12-04）
 
 从 GitHub 上最新的 0.3.4-android6（v406）递增。这一版把前面只在本地做过的 407～413 几项一起发出来。
