@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.platform.wifi
 
 import kotlin.random.Random
@@ -6,6 +7,22 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DirectGroupRulesTest {
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    @Test fun releaseOnlyAssociatedStationOnTestedHeadUnit() {
+        assertTrue(DirectGroupRules.releaseStationBeforeGroup(17, "AC822X", true))
+        assertEquals(false, DirectGroupRules.releaseStationBeforeGroup(17, "AC822X", false))
+        assertEquals(false, DirectGroupRules.releaseStationBeforeGroup(18, "AC822X", true))
+        assertEquals(false, DirectGroupRules.releaseStationBeforeGroup(17, "other", true))
+    }
+
+    @Test fun manualChannelIsOnlyALastResort() {
+        assertEquals(2442, DirectGroupRules.manualFallbackMhz(7, 0, true))
+        assertEquals(null, DirectGroupRules.manualFallbackMhz(7, 0, false))
+        assertEquals(null, DirectGroupRules.manualFallbackMhz(7, 2412, true))
+        for (channel in listOf(-1, 0, 14)) assertEquals(null, DirectGroupRules.manualFallbackMhz(channel, 0, true))
+    }
+
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
     @Test
     fun withoutStationFiveGhzComesFirst() {

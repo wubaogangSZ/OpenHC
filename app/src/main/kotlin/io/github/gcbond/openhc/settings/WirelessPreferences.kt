@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.settings
 
 import android.content.Context
@@ -64,8 +65,30 @@ class WirelessPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_WIFI_DIRECT, false)
         set(value) = prefs.edit { putBoolean(KEY_WIFI_DIRECT, value) }
 
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    /** 频率回读失败时上报的实验信道，0 表示关闭；不设置实际工作信道。 */
+    var directTestChannel: Int
+        get() = prefs.getInt("direct_test_channel", 0)
+        set(value) = prefs.edit { putInt("direct_test_channel", value) }
+
+    /** 车机和手机加入同一个第三方 WiFi，OpenHC 不开热点。 */
+    var sharedLan: Boolean
+        get() = prefs.getBoolean("shared_lan", false)
+        set(value) = prefs.edit { putBoolean("shared_lan", value) }
+
+    /** 共享局域网中手机 WiFi 详情显示的 IPv4。 */
+    var lanPhoneIp: String
+        get() = prefs.getString("lan_phone_ipv4", "").orEmpty()
+        set(value) = prefs.edit { putString("lan_phone_ipv4", value) }
+
+    /** 共享局域网频率读不到时使用的频段。 */
+    var lanFallbackFiveGhz: Boolean
+        get() = prefs.getBoolean("lan_fallback_5g", false)
+        set(value) = prefs.edit { putBoolean("lan_fallback_5g", value) }
+
     /** 下一次无线连接真的走 WiFi 直连：选了直连（没选车机自带热点），而且系统支持（[wifiDirectSupported]）。 */
-    val usesWifiDirect: Boolean get() = wifiDirect && !carHotspot && wifiDirectSupported
+    val usesWifiDirect: Boolean get() = wifiDirect && !carHotspot && !sharedLan && wifiDirectSupported
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
     /**
      * 无线方式选「车机自带热点」（试验，默认关）：车主先在车机设置里打开车机自带的热点，OpenHC 不开本地热点，
@@ -78,13 +101,15 @@ class WirelessPreferences(context: Context) {
 
     /** 车机自带热点的名称（车主填的，原样）。 */
     var carHotspotName: String
-        get() = prefs.getString(KEY_CAR_HOTSPOT_NAME, null).orEmpty()
-        set(value) = prefs.edit { putString(KEY_CAR_HOTSPOT_NAME, value) }
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        get() = prefs.getString(if (sharedLan) "lan_ssid" else KEY_CAR_HOTSPOT_NAME, null).orEmpty()
+        set(value) = prefs.edit { putString(if (sharedLan) "lan_ssid" else KEY_CAR_HOTSPOT_NAME, value) }
 
     /** 车机自带热点的密码（车主填的，原样；不写日志）。 */
     var carHotspotPassword: String
-        get() = prefs.getString(KEY_CAR_HOTSPOT_PASSWORD, null).orEmpty()
-        set(value) = prefs.edit { putString(KEY_CAR_HOTSPOT_PASSWORD, value) }
+        get() = prefs.getString(if (sharedLan) "lan_psk" else KEY_CAR_HOTSPOT_PASSWORD, null).orEmpty()
+        set(value) = prefs.edit { putString(if (sharedLan) "lan_psk" else KEY_CAR_HOTSPOT_PASSWORD, value) }
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
     /** 车机自带热点开在 5 GHz（默认）还是 2.4 GHz：报给手机的频率按它推测。 */
     var carHotspotFiveGhz: Boolean
@@ -93,11 +118,14 @@ class WirelessPreferences(context: Context) {
 
     /** 下一次无线连接用的车机自带热点；没选这种方式、或名称密码没填时为 null。 */
     fun carHotspotSettings(): CarHotspotSettings? {
-        if (!carHotspot) return null
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if (!carHotspot && !sharedLan) return null
         val name = carHotspotName
         val password = carHotspotPassword
         if (name.isEmpty() || password.isEmpty()) return null
-        return CarHotspotSettings(name, password, if (carHotspotFiveGhz) WifiBand.GHZ_5 else WifiBand.GHZ_2)
+        val fiveGhz = if (sharedLan) lanFallbackFiveGhz else carHotspotFiveGhz
+        return CarHotspotSettings(name, password, if (fiveGhz) WifiBand.GHZ_5 else WifiBand.GHZ_2, if (sharedLan) lanPhoneIp else null)
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     }
 
     /** 用无线连成功过（投屏开始过）的手机的蓝牙地址（大写），最近连成功的在最后。「自动连接手机」只拨这些手机。 */

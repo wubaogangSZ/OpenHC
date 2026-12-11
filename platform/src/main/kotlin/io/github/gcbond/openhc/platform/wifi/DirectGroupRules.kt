@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.platform.wifi
 
 import kotlin.random.Random
@@ -23,6 +24,22 @@ enum class DirectMacSource(val label: String) {
  *   这一点和 DiPlay（先对齐 2.4 GHz）不同。
  */
 object DirectGroupRules {
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    /** AC822X Android 4.2 的建组和读频采用旧系统等待时限。 */
+    fun needsLegacyGroupWait(api: Int, model: String): Boolean =
+        api == 17 && model.equals("AC822X", ignoreCase = true)
+
+    /** 仅已验证的 AC822X/API 17 在建组前暂离普通 WiFi。 */
+    internal fun releaseStationBeforeGroup(api: Int, model: String, associated: Boolean): Boolean =
+        api == 17 && model.equals("AC822X", ignoreCase = true) && associated
+
+    const val FORMATION_WAIT_MS = 20_000L
+    const val RADIO_WAIT_MS = 5_000L
+    /** 实际频率仍未知且等待结束后，才使用车主选定的实验信道。 */
+    fun manualFallbackMhz(channel: Int, reportedMhz: Int, expired: Boolean): Int? =
+        if (expired && reportedMhz == 0 && channel in 1..13) io.github.gcbond.openhc.core.nearby.WifiChannels.frequencyOf(channel) else null
+
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     /** 先试的 5 GHz 频率：149、36 信道。 */
     val FIVE_GHZ = listOf(5745, 5180)
 

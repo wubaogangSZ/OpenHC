@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.wireless
 
 import io.github.gcbond.openhc.core.session.SocketRunner
@@ -284,7 +285,9 @@ internal class WirelessPlatformExecutor(
                 readyHotspot = hotspot
                 results.onWifiNetworkReady(
                     id,
-                    WifiNetwork(hotspot.localIp, hotspot.networkName, hotspot.bssid, hotspot.passphrase, hotspot.frequencyMhz),
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                    WifiNetwork(hotspot.localIp, hotspot.networkName, hotspot.bssid, hotspot.passphrase, hotspot.frequencyMhz, existingPhoneIp = hotspot.existingPhoneIp),
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
                 )
             }
 

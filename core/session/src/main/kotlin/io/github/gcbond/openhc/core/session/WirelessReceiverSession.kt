@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.core.session
 
 import io.github.gcbond.openhc.core.auth.AuthMode
@@ -320,6 +321,19 @@ class WirelessReceiverSession internal constructor(
             out.add(
                 WirelessAction.ConnectRfcomm(dial.id, WirelessChannel.BLUETOOTH_CONTROL, address, NearbySession.BLUETOOTH_SERVICE_UUID, null),
             )
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        }
+    }
+
+    /** 扫码监听期间晚到的蓝牙连接，在协议线程上判定是否补拨。 */
+    fun dialWhileListening(address: String, name: String, nowMillis: Long): List<WirelessOutput> {
+        if (ended || controlListener == null || nearby != null || pendingDial != null || reconnect != null) return emptyList()
+        return session(nowMillis) { out ->
+            pendingDial = ReconnectTarget(address, name.toByteArray(Charsets.UTF_8))
+            val ep = newEndpoint(WirelessChannel.BLUETOOTH_CONTROL, listener = false)
+            dialEndpoint = ep
+            out.add(WirelessAction.ConnectRfcomm(ep.id, WirelessChannel.BLUETOOTH_CONTROL, address, NearbySession.BLUETOOTH_SERVICE_UUID, null))
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         }
     }
 
@@ -1021,7 +1035,9 @@ class WirelessReceiverSession internal constructor(
 
     private fun connectionInfo(net: WifiNetwork, port: Int) = WifiConnectionInfo(
         mode = net.mode,
-        phoneIp = WifiConnectionInfo.pickPhoneAddress(net.localIp),
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        phoneIp = net.existingPhoneIp ?: WifiConnectionInfo.pickPhoneAddress(net.localIp),
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         ssid = net.ssid,
         bssid = net.bssid,
         passphrase = net.passphrase,

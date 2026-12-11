@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 20261211-01        2026-12-11          移植可用分支无线连接 -->
 <resources>
     <!-- 无线连接里 WiFi 那一段：车机开热点；退出后恢复车机 WiFi -->
 
@@ -9,13 +10,15 @@
     <!-- 设置页：无线方式（三选） -->
     <string name="settings_wireless_mode">无线方式</string>
     <string name="settings_wireless_mode_hotspot">车机开热点</string>
-    <string name="settings_wireless_mode_direct">5 GHz 直连</string>
+    <!-- Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin -->
+    <string name="settings_wireless_mode_direct">WiFi 直连</string>
     <string name="settings_wireless_mode_car">车机自带热点</string>
     <string name="settings_wireless_mode_hotspot_text">手机连车机开的热点，车机原来连的 WiFi 会断开</string>
-    <string name="settings_wireless_mode_direct_text">车机和手机直接连，车机原来的 WiFi 不用断开</string>
+    <string name="settings_wireless_mode_direct_text">车机和手机直接连，频段由系统决定；旧车机可能暂离原 WiFi</string>
     <string name="settings_wireless_mode_car_text">用车机系统设置里开的热点，OpenHC 不开热点</string>
-    <string name="settings_wireless_mode_hint">下次无线连接生效。车机开热点：安卓 4.x～7.x 上不一定开得起来。5 GHz 直连：车机 WiFi 要开着，连不连网络都行。车机自带热点：先在车机设置里把热点打开。</string>
-    <string name="settings_wireless_mode_direct_note">车机 WiFi 要开着。连不上就换回「车机开热点」。</string>
+    <string name="settings_wireless_mode_hint">下次无线连接生效。车机开热点：安卓 4.x～7.x 上不一定开得起来。WiFi 直连：车机 WiFi 要开着，连不连网络都行。车机自带热点：先在车机设置里把热点打开。</string>
+    <string name="settings_wireless_mode_direct_note">车机 WiFi 要开着。旧系统读不到实际频率时，可选手动上报信道；该值未经验证。连不上可换回「车机开热点」。</string>
+    <!-- Add 2026-12-11 20261211-01 移植可用分支无线连接 End -->
     <string name="settings_wireless_mode_car_note">填车机热点设置里的名称、密码和频段，热点要开着。</string>
     <string name="settings_tag_experimental">试验</string>
 
@@ -31,7 +34,9 @@
     <!-- 首页无线卡片 -->
     <string name="wireless_network_line">无线方式：车机开热点。手机连上来时，车机原来连着的 WiFi 会断开。</string>
     <string name="wireless_network_line_car">无线方式：车机自带热点。连接前要先在车机设置里把热点打开。</string>
-    <string name="wireless_network_line_direct">无线方式：5 GHz 直连。车机 WiFi 要开着，连不连网络都行。</string>
+    <!-- Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin -->
+    <string name="wireless_network_line_direct">无线方式：WiFi 直连。车机 WiFi 要开着，连不连网络都行。</string>
+    <!-- Add 2026-12-11 20261211-01 移植可用分支无线连接 End -->
     <string name="wireless_hint_negotiating_hotspot">认证成功，车机正在开热点，和手机商量 WiFi…</string>
     <string name="wireless_hint_sending_hotspot">车机热点已打开，正在把热点信息发给手机…</string>
     <string name="wireless_hint_waiting_join_hotspot">等手机连上车机热点…（手机开着热点的话会被关掉）</string>

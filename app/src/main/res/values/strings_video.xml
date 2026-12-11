@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 20261211-02        2026-12-11          移植屏幕亮度调节 -->
 <resources>
+    <!-- Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin -->
+    <string name="settings_daylight_brightness">白天投屏提高亮度</string>
+    <string name="settings_daylight_brightness_hint">自动亮度下，07:00 至 18:00 投屏时提亮，夜间模式跟随系统。</string>
+    <string name="brightness_auto_label">亮度：自动</string>
+    <string name="brightness_percent">亮度：%1$d%%</string>
+    <string name="brightness_slider">OpenHC 屏幕亮度</string>
+    <string name="brightness_auto_action">自动</string>
+    <!-- Add 2026-12-11 20261211-02 移植屏幕亮度调节 End -->
     <!-- 设置页：画面调试开关 -->
     <string name="settings_ui_scale">界面大小</string>
     <string name="settings_ui_scale_hint">按百分比缩小声明给手机的 DPI：100% 是车机原始大小，数字越小，同一屏放得下的内容越多、字越小。画面尺寸和码率不变，下次连接生效。</string>

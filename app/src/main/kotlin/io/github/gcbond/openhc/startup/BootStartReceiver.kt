@@ -1,3 +1,4 @@
+// 20261211-03        2026-12-11          新增退出按钮
 package io.github.gcbond.openhc.startup
 
 import android.app.Activity
@@ -24,6 +25,9 @@ class BootStartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!BootStartPolicy.isBootBroadcast(intent.action)) return
         val app = context.applicationContext
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        if (app is OpenHcApp) app.explicitlyExited = false
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
         if (app is OpenHcApp && BootStart.isSilent(app)) {
             SilentBootWatch(app, goAsync()).start()
         } else {

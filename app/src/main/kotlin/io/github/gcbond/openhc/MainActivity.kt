@@ -1,3 +1,7 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
+// 20261211-02        2026-12-11          移植屏幕亮度调节
+// 20261211-03        2026-12-11          新增退出按钮
+// 20261211-04        2026-12-11          新增重置蓝牙按钮
 package io.github.gcbond.openhc
 
 import android.Manifest
@@ -26,6 +30,10 @@ import io.github.gcbond.openhc.platform.compat.DiagLog
 import io.github.gcbond.openhc.platform.media.CallVolumeGate
 import io.github.gcbond.openhc.platform.media.CallVolumeKeys
 import io.github.gcbond.openhc.platform.net.VpnConsent
+// Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+import io.github.gcbond.openhc.projection.DaylightBrightness
+
+// Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
 import io.github.gcbond.openhc.projection.ProjectionView
 import io.github.gcbond.openhc.settings.AppSettings
 import io.github.gcbond.openhc.settings.AudioPreferences
@@ -88,6 +96,44 @@ class MainActivity : Activity() {
     private var projectionView: ProjectionView? = null
 
     private var screen = Screen.HOME
+    // Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+    private var resumed = false
+    private var homeVisible = false
+
+    /** 页面或前后台切换时通知无线控制器，普通重绘不重复准备二维码。 */
+    private fun syncHomeVisibility() {
+        val visible = resumed && screen == Screen.HOME
+        if (visible != homeVisible) {
+            homeVisible = visible
+            wireless.onHomeVisibility(visible)
+        }
+    }
+
+    private val brightnessTick = Runnable { syncBrightness() }
+
+    /** 只改应用窗口；手动亮度优先，白天投屏每分钟复查时间与夜间模式。 */
+    private fun syncBrightness() {
+        root.removeCallbacks(brightnessTick)
+        val automatic = resumed && screen == Screen.PROJECTION && settings.manualBrightness == 0 && settings.daylightBrightness
+        val now = java.util.Calendar.getInstance()
+        val config = resources.configuration
+        val night = (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val level = when {
+            !resumed -> -1f
+            settings.manualBrightness > 0 -> settings.manualBrightness / 100f
+            automatic && DaylightBrightness.shouldBoost(now.get(java.util.Calendar.HOUR_OF_DAY), night) -> 1f
+            else -> -1f
+        }
+        val attrs = window.attributes
+        if (attrs.screenBrightness != level) {
+            attrs.screenBrightness = level
+            window.attributes = attrs
+        }
+        if (automatic) root.postDelayed(brightnessTick, 60_000L - now.timeInMillis % 60_000L)
+    }
+
+    // Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
     private var projectionWireless = false
     private var autoShownAttempt = 0
     private var autoShownWireless = 0
@@ -98,6 +144,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        if (!acceptLaunch(intent)) return
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
         settings = AppSettings(this)
         // 深浅色：设置里存着的那套（默认深色），页面重画时才读 Palette。
         io.github.gcbond.openhc.ui.Palette.dark = settings.darkTheme
@@ -161,6 +210,10 @@ class MainActivity : Activity() {
         }
         if (wired.phase == Phase.PAIRING && screen == Screen.SETTINGS) screen = Screen.HOME
 
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+        syncHomeVisibility()
+        syncBrightness()
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
         when (screen) {
             Screen.HOME -> showHome(wired, w)
             Screen.SETTINGS -> showSettings()
@@ -173,7 +226,9 @@ class MainActivity : Activity() {
         w: io.github.gcbond.openhc.wireless.WirelessUiState,
     ) {
         detachProjection()
-        val view = homeView ?: HomeView(this).also { homeView = it }
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+        val view = homeView ?: HomeView(this, settings, ::syncBrightness).also { homeView = it }
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
         view.render(
             wired = wired,
             wireless = w,
@@ -206,6 +261,9 @@ class MainActivity : Activity() {
                     val prefs = io.github.gcbond.openhc.settings.WirelessPreferences(this)
                     prefs.wifiDirect = direct
                     prefs.carHotspot = false
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                    prefs.sharedLan = false
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
                     renderCurrent()
                 },
                 // 首页「快速回连」：和设置页「让车机连这台手机」同一个动作，只是不用手选——直接拨上次连成功的那台。
@@ -220,6 +278,12 @@ class MainActivity : Activity() {
             },
             onOpenSettings = ::openSettings,
             onToggleTheme = ::applyTheme,
+            // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+            // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+            onExit = ::exitApp,
+            onResetBluetooth = { wireless.resetBluetooth() },
+            // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
+            // Add 2026-12-11 20261211-03 新增退出按钮 End
         )
         setContent(view)
     }
@@ -418,6 +482,14 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        if (isFinishing) return
+        resumed = true
+        syncHomeVisibility()
+        syncBrightness()
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
         // 手机点「车机」图标暂停投屏时要回车机桌面，只在界面在前台时处理（见 CarHome）。
         io.github.gcbond.openhc.connection.CarHome.attach(this)
         // 记下底部导航栏的实际高度（不管此刻显不显示），「全屏显示」关时按它让出画面、算声明尺寸。
@@ -436,6 +508,14 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        if (!::root.isInitialized) { super.onPause(); return }
+        resumed = false
+        syncHomeVisibility()
+        syncBrightness()
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
         io.github.gcbond.openhc.connection.CarHome.detach(this)
         super.onPause()
     }
@@ -508,8 +588,34 @@ class MainActivity : Activity() {
         }
     }
 
+    // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+    /** 首页退出：停止连接并关闭应用任务。 */
+    private fun exitApp() {
+        resumed = false
+        syncHomeVisibility()
+        (application as OpenHcApp).exitSession()
+        settings.processRunning = false
+        closeTask()
+    }
+
+    /** API 17 使用 finishAffinity，较新系统同时移除任务卡片。 */
+    private fun closeTask() {
+        if (Build.VERSION.SDK_INT >= 21) finishAndRemoveTask() else finishAffinity()
+    }
+
+    /** 退出后由用户主动打开应用才解除停止标记。 */
+    private fun acceptLaunch(intent: Intent?): Boolean {
+        val app = application as OpenHcApp
+        if (intent?.action == Intent.ACTION_MAIN) app.explicitlyExited = false
+        if (!app.explicitlyExited) return true
+        closeTask()
+        return false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!acceptLaunch(intent)) return
+    // Add 2026-12-11 20261211-03 新增退出按钮 End
         setIntent(intent)
         handleLaunch(intent)
     }
@@ -543,6 +649,9 @@ class MainActivity : Activity() {
     }
 
     private fun requestStart(kind: StartKind) {
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        if ((application as OpenHcApp).explicitlyExited) return
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
         // 真插上了手机（插线优先）：手机已经经蓝牙连上无线就不管插线（多半是在充电），无线照常用；
         // 还在等手机（扫码、等回连、车机在拨）就让给有线。其它来由（点开始、开机等插线）照原规则：无线在进行就不开始。
         val blocked = if (kind == StartKind.PLUGGED) wireless.phoneOnWireless else wireless.blocksWired

@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 20261211-03        2026-12-11          新增退出按钮 -->
+<!-- 20261211-04        2026-12-11          新增重置蓝牙按钮 -->
 <resources>
-    <string name="app_name">OpenHC</string>
+    <!-- Add 2026-12-11 20261211-03 新增退出按钮 Begin -->
+    <!-- Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin -->
+    <string name="action_exit_app">退出</string>
+    <string name="action_reset_bluetooth">重置蓝牙</string>
+    <string name="app_name">OpenHC 0.3.8 Cust</string>
+    <!-- Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End -->
+    <!-- Add 2026-12-11 20261211-03 新增退出按钮 End -->
     <string name="home_tagline">开源的华为手机投屏接收端，装在车机上使用。与华为、比亚迪等公司无关。</string>
     <string name="home_version">版本 %1$s</string>
 

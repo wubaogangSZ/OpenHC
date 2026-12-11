@@ -1,3 +1,4 @@
+// 20261211-03        2026-12-11          新增退出按钮
 package io.github.gcbond.openhc
 
 import android.app.Application
@@ -15,6 +16,22 @@ import io.github.gcbond.openhc.wireless.LePairingNames
 import io.github.gcbond.openhc.wireless.WirelessController
 
 class OpenHcApp : Application() {
+    // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+    private val sessionPrefs by lazy { getSharedPreferences("session_control", MODE_PRIVATE) }
+
+    /** 用户退出后，阻止蓝牙广播和系统事件重新开始连接；主动打开应用后解除。 */
+    internal var explicitlyExited: Boolean
+        get() = sessionPrefs.getBoolean("exited", false)
+        set(value) { sessionPrefs.edit().putBoolean("exited", value).apply() }
+
+    /** 先标记退出，再停止无线和有线，交给各控制器正常释放资源。 */
+    internal fun exitSession() {
+        explicitlyExited = true
+        wireless.stop()
+        connection.stop()
+    }
+
+    // Add 2026-12-11 20261211-03 新增退出按钮 End
 
     /**
      * 安卓 4.1～4.4 要先装 MultiDex 才能加载第二个 dex（方法数超过 64K）。

@@ -1,3 +1,4 @@
+// 20261211-03        2026-12-11          新增退出按钮
 package io.github.gcbond.openhc.connection
 
 import android.content.Context
@@ -302,6 +303,9 @@ class ConnectionController(context: Context) {
     // ---------------------------------------------------------------- 开始
 
     private fun onStartRequest(trigger: StartTrigger) {
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        if ((app as io.github.gcbond.openhc.OpenHcApp).explicitlyExited) return
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
         val decision = StartPolicy.decide(trigger, connectionWanted || attempt != null, gateOpen())
         DiagLog.i(TAG, "开始请求（$trigger）：$decision")
         when (decision) {

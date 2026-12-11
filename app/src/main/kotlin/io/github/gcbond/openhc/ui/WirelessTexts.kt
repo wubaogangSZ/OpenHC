@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.ui
 
 import android.content.Context
@@ -203,6 +204,9 @@ internal fun AutoHold.needsAction(): Boolean = when (this) {
 internal fun wirelessNetworkText(context: Context, state: WirelessUiState, directOverride: Boolean? = null): String {
     val prefs = io.github.gcbond.openhc.settings.WirelessPreferences(context)
     val direct = if (state.active) state.direct else (directOverride ?: prefs.usesWifiDirect)
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    if (!state.active && prefs.sharedLan) return "无线方式：共享局域网，车机和手机连接同一个 WiFi。"
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     return context.getString(
         when {
             direct -> R.string.wireless_network_line_direct

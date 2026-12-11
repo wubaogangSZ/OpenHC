@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.wireless
 
 import android.Manifest
@@ -39,7 +40,9 @@ internal class WirelessStartFlow(
      */
     fun reconnect(address: String, why: String = "设置页指定") {
         val sdk = Build.VERSION.SDK_INT
-        if (WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if (!wirelessPrefs.usesWifiDirect && !wirelessPrefs.sharedLan && !wirelessPrefs.carHotspot && WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             AppLog.i(TAG, "安卓 8.0 以下开热点要「修改系统设置」：拉起系统设置页")
             controller().reportBlocked(WirelessNotice.WriteSettingsRequired)
             openWriteSettings()
@@ -70,7 +73,9 @@ internal class WirelessStartFlow(
             return
         }
         // 安卓 6～7 用旧接口开热点要「修改系统设置」：它不在运行时弹窗里，只能拉起系统设置页让用户打开。
-        if (WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if (!wirelessPrefs.usesWifiDirect && !wirelessPrefs.sharedLan && !wirelessPrefs.carHotspot && WirelessPermissions.needsWriteSettings(sdk) && !canWriteSettings()) {
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             AppLog.i(TAG, "安卓 8.0 以下开热点要「修改系统设置」：拉起系统设置页")
             controller().reportBlocked(WirelessNotice.WriteSettingsRequired)
             openWriteSettings()

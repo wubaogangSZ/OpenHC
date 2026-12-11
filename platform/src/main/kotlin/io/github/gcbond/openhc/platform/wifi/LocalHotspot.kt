@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.platform.wifi
 
 import android.annotation.SuppressLint
@@ -24,6 +25,10 @@ class LocalHotspot(
     val bssidSource: HotspotMacSource,
     val frequencySource: HotspotFrequencySource,
     val security: HotspotSecurity,
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    /** 共享局域网中由车主填写的手机 IPv4。 */
+    val existingPhoneIp: String? = null,
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 ) {
     override fun toString() =
         "LocalHotspot($localIp，$frequencyMhz MHz，网卡 $interfaceName，BSSID ${MacText.mask(bssid)}，" +

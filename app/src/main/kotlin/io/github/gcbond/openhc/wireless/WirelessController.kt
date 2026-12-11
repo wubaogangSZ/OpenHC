@@ -1,3 +1,6 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
+// 20261211-03        2026-12-11          新增退出按钮
+// 20261211-04        2026-12-11          新增重置蓝牙按钮
 package io.github.gcbond.openhc.wireless
 
 import android.annotation.SuppressLint
@@ -53,6 +56,9 @@ import io.github.gcbond.openhc.platform.wifi.LocalHotspotOwner
 import io.github.gcbond.openhc.platform.wifi.CarHotspot
 import io.github.gcbond.openhc.platform.wifi.CarHotspotSettings
 import io.github.gcbond.openhc.platform.wifi.MacText
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+import io.github.gcbond.openhc.platform.wifi.DirectGroupRules
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 import io.github.gcbond.openhc.platform.wifi.WifiDirectGroupOwner
 import io.github.gcbond.openhc.platform.wifi.WifiStatus
 import io.github.gcbond.openhc.settings.AppSettings
@@ -189,6 +195,62 @@ class WirelessController(
 
     private var attempt: Attempt? = null
     private var attemptCounter = 0
+    // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+    // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+    private val radioRecovery = BluetoothRecovery(handler)
+    private var resetRadioPending = false
+
+    /** 首页重置蓝牙：先结束扫码监听，再重启蓝牙，不清除配对记录。 */
+    fun resetBluetooth() = post {
+        val current = attempt
+        val audio = app.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val refused = when {
+            Build.VERSION.SDK_INT >= 33 -> "请在车机系统设置中重启蓝牙"
+            WirelessPermissions.missing(Build.VERSION.SDK_INT) { granted(it) }.isNotEmpty() -> "请先授予无线连接权限"
+            radioRecovery.running || resetRadioPending -> "蓝牙正在重置"
+            current != null && (!isWaiting(current) || current.phoneSeen) -> "请先停止正在进行的连接"
+            wiredActive() || phoneOnCable() || audio.mode != android.media.AudioManager.MODE_NORMAL -> "请先结束有线连接或通话"
+            radioRecovery.remainingSeconds() > 0 -> "蓝牙刚重置过，请稍后再试"
+            else -> null
+        }
+        if (refused != null) return@post radioFeedback(refused)
+        cancelAutoRetry()
+        handler.removeCallbacks(prepareHomeQr)
+        userStopped = true
+        if (current == null) {
+            restartRadio()
+        } else {
+            resetRadioPending = true
+            current.stopReason = StopReason.USER
+            current.causes.onUserStop()
+            apply(WirelessSignal.StopRequested)
+            teardown(current)
+        }
+    }
+
+    /** 蓝牙状态确认 OFF 后才开启，恢复完成再准备二维码。 */
+    private fun restartRadio() {
+        val adapter = BluetoothStatus.adapter(app) ?: return radioFeedback("这台车机没有蓝牙适配器")
+        if (BluetoothStatus.state(adapter) == BluetoothStatus.State.OFF) {
+            adapter.enable()
+            return radioFeedback("已请求开启车机蓝牙")
+        }
+        val started = radioRecovery.start(adapter) { ready ->
+            radioFeedback(if (ready) "蓝牙已重置，原配对记录保留" else "未确认蓝牙恢复，请检查车机蓝牙开关")
+            if (ready && !userStopped && !explicitlyExited && uiVisible() && !wiredActive() && !phoneOnCable()) begin(Kind.MANUAL)
+        }
+        if (started) userStopped = false
+        radioFeedback(if (started) "正在重置蓝牙" else "未能重启蓝牙，请检查系统蓝牙开关")
+    }
+
+    /** 在可导出日志和界面同步显示蓝牙操作结果。 */
+    private fun radioFeedback(message: String) {
+        DiagnosticLog.log(TAG, message)
+        mainHandler.post { android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
+    // Add 2026-12-11 20261211-03 新增退出按钮 End
     /** 车机主动回连什么时候拨、拨谁（冷却、一次蓝牙连接只拨一次）。 */
     private val triggers = ReconnectTriggers(RECONNECT_COOLDOWN_MS)
 
@@ -200,7 +262,24 @@ class WirelessController(
 
     /** 正在等界面带到前台再拨（那 1.5 秒里别的入口不拨，免得拨成另一台）。 */
     private var waitingForUi = false
+    // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+    private val explicitlyExited get() = (app as OpenHcApp).explicitlyExited
     private var autoRetry: Runnable? = null
+    private val prepareHomeQr = Runnable {
+        if (attempt == null && !userStopped && !waitingForUi && !autoRetryPending &&
+            pendingAfterWired == null && !wirelessPrefs.wiredOnly && !wiredActive() &&
+            !phoneOnCable() && uiVisible()) {
+            begin(Kind.MANUAL)
+        }
+    }
+
+    /** 只在首页进入前台时安排一次扫码监听，离开时撤销。 */
+    fun onHomeVisibility(visible: Boolean) = post {
+        handler.removeCallbacks(prepareHomeQr)
+        if (visible) handler.postDelayed(prepareHomeQr, 2_000L)
+    }
+
+    // Add 2026-12-11 20261211-03 新增退出按钮 End
     private var lastWiredActive = false
 
     /**
@@ -264,6 +343,13 @@ class WirelessController(
 
     /** 「停止」：按顺序收尾。之后这次蓝牙连接里不再自动拨（手机蓝牙重新连上车机时再拨）。 */
     fun stop() = post {
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+        userStopped = true
+        resetRadioPending = false
+        cancelAutoRetry()
+        handler.removeCallbacks(prepareHomeQr)
+        pendingAfterWired = null
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
         val current = attempt
         apply(WirelessSignal.StopRequested)
         if (current == null) {
@@ -377,6 +463,11 @@ class WirelessController(
      * 断开清掉「这次蓝牙连接里拨过」。
      */
     fun onPhoneBluetooth(connected: Boolean, address: String) = post {
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+        if (explicitlyExited || radioRecovery.running || resetRadioPending) return@post
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
         if (!BluetoothTrigger.listens(wirelessPrefs.connectOnBluetooth, wirelessPrefs.wiredOnly)) return@post
         if (connected) onPhoneBluetoothConnected(address) else onPhoneBluetoothDisconnected(address)
     }
@@ -474,7 +565,11 @@ class WirelessController(
         resumeWiredAfter: Boolean = false,
         dial: ReconnectTarget? = null,
     ) {
-        if (attempt != null) return
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+        if (explicitlyExited || radioRecovery.running || resetRadioPending || attempt != null) return
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
         userStopped = false
         if (wirelessPrefs.wiredOnly) return blocked(kind, WirelessNotice.WiredOnly, AutoHold.WIRED_ONLY)
         if (wiredActive()) return blocked(kind, WirelessNotice.WiredActive, AutoHold.WIRED_ACTIVE)
@@ -556,6 +651,18 @@ class WirelessController(
         if (kind == Kind.AUTO && beacon == null) {
             return blocked(kind, WirelessNotice.StartFailed("发不了 BLE 广播"), AutoHold.ADVERTISING_UNSUPPORTED)
         }
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        val carHotspot = wirelessPrefs.carHotspotSettings()
+        // 直连和车机自带热点二选一：选了车机自带热点就不建直连组。
+        if (carHotspot?.lanPhoneIp != null) {
+            try { CarHotspot.precheck(app, carHotspot) } catch (e: IllegalArgumentException) {
+                return blocked(kind, WirelessNotice.StartFailed(e.message.orEmpty()), AutoHold.START_FAILED)
+            } catch (e: IllegalStateException) {
+                return blocked(kind, WirelessNotice.StartFailed(e.message.orEmpty()), AutoHold.START_FAILED)
+            }
+        }
+        val directGroup = carHotspot == null && wirelessPrefs.usesWifiDirect
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         val config = try {
             WirelessReceiverConfig(
                 identity = identity,
@@ -565,7 +672,11 @@ class WirelessController(
                 supportsUsb = true,
                 touchInput = true,
                 mediaKeyInput = MediaKeyPreferences(app).enabled,
-                timeouts = WirelessNetworkPlan.timeouts(),
+                // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                timeouts = WirelessNetworkPlan.timeouts(
+                    directGroup && DirectGroupRules.needsLegacyGroupWait(Build.VERSION.SDK_INT, Build.MODEL),
+                ),
+                // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
                 audio = audio,
                 mic = mic,
             )
@@ -576,13 +687,12 @@ class WirelessController(
             return blocked(kind, WirelessNotice.StartFailed(FOREGROUND_FAILED), AutoHold.FOREGROUND_UNAVAILABLE)
         }
 
-        val carHotspot = wirelessPrefs.carHotspotSettings()
-        if (wirelessPrefs.carHotspot && carHotspot == null) {
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if ((wirelessPrefs.carHotspot || wirelessPrefs.sharedLan) && carHotspot == null) {
             return blocked(kind, WirelessNotice.StartFailed(CAR_HOTSPOT_MISSING), AutoHold.START_FAILED)
         }
         cancelAutoRetry()
-        // 直连和车机自带热点二选一：选了车机自带热点就不建直连组。
-        val directGroup = carHotspot == null && wirelessPrefs.usesWifiDirect
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         val current = Attempt(
             ++attemptCounter, kind, config, adapter, identity.host, beacon, bluetoothTrigger, reconnect, resumeWiredAfter, dial,
             directGroup, carHotspot,
@@ -598,6 +708,9 @@ class WirelessController(
                 "画布 ${display.width}x${display.height}@${display.fps} dpi ${display.dpi}，系统 ${Build.VERSION.SDK_INT}，$wifi，" +
                 "已配对手机 ${trustStore.peerCount} 台，声音 ${audio ?: "关"}，" +
                 "手机加入的网络 ${when {
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                    carHotspot?.lanPhoneIp != null -> "共享局域网"
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
                     carHotspot != null -> "车机自带热点（$carHotspot）"
                     directGroup -> "WiFi 直连组"
                     else -> "本地热点"
@@ -793,6 +906,22 @@ class WirelessController(
      * 真的开始拨了才记进拨号规则（[begin] 里 [ReconnectTriggers.commitDial]），没拨成不占名额。
      */
     private fun beginReconnect(address: String, why: String, preemptWired: Boolean, resumeWiredAfter: Boolean = false) {
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+        if (explicitlyExited || radioRecovery.running || resetRadioPending) return
+        val listener = attempt
+        if (listener != null && listener.kind == Kind.MANUAL && isWaiting(listener) && !listener.phoneSeen &&
+            !listener.lateDialIssued && !userStopped && uiVisible()) {
+            listener.lateDialIssued = true
+            val adapter = BluetoothStatus.adapter(app) ?: return
+            val name = phoneName(adapter, address) ?: fallbackPhoneName(address)
+            listener.runner.submit { now -> listener.bridge.dialWhileListening(address, name, now) }
+            DiagnosticLog.log(TAG, "扫码监听期间手机蓝牙已连接，保留二维码并补拨一次")
+            return
+        }
+
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
         fun giveUp() {
             if (resumeWiredAfter) {
                 AppLog.i(TAG, "这次没拨成，让有线回到等插线")
@@ -1071,6 +1200,9 @@ class WirelessController(
         val session: WirelessReceiverSession = WirelessReceiverSession(config, sink, audio, mic)
 
         private val results = RunnerResults()
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        private val directTestChannel = wirelessPrefs.directTestChannel
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         val executor = WirelessPlatformExecutor(
             openRfcomm = { name, uuid, events -> RfcommServer(adapter, name, uuid, events, "OpenHC-Rfcomm-$id") },
             dialRfcomm = { address, uuid, channel, secure, events ->
@@ -1090,8 +1222,10 @@ class WirelessController(
                     LocalHotspotOwner.get(app).create(events) { AppLog.i(TAG, "[$id] 热点：$it") }
                 }
             },
-            // 直连：不开热点、不动车机自己的 WiFi，所以也不排「恢复车机 WiFi」。
-            directFactory = { events -> WifiDirectGroupOwner(app, events) { AppLog.i(TAG, "[$id] 直连：$it") } },
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+            // 直连不开热点；AC822X 的普通 WiFi 暂离与恢复由直连模块负责。
+            directFactory = { events -> WifiDirectGroupOwner(app, events, directTestChannel) { DiagnosticLog.log(TAG, "[$id] 直连：$it") } },
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             useDirect = directGroup,
             results = results,
             onEvent = { event -> onWirelessEvent(this, event) },
@@ -1120,6 +1254,10 @@ class WirelessController(
         var tearingDown = false
         var finished = false
 
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        /** 此次扫码监听是否已经补拨过手机。 */
+        var lateDialIssued = false
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         /** 手机经蓝牙连上过。 */
         var phoneSeen = false
         var stopReason: StopReason? = null
@@ -1351,7 +1489,15 @@ class WirelessController(
         val cause = current.causes.result()
         AppLog.i(TAG, "第 ${current.id} 次无线连接已收尾：$cause")
         apply(WirelessSignal.AttemptFinished(cause))
-        afterAttempt(current)
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+        if (resetRadioPending) {
+            resetRadioPending = false
+            releaseForeground()
+            restartRadio()
+        } else {
+            afterAttempt(current)
+        }
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
     }
 
     /** 一次连接收尾之后：回到空闲（更新空闲说明、退出前台）。 */
@@ -1359,7 +1505,9 @@ class WirelessController(
         // 热点跟着连接走：连接结束就关、复查车机 WiFi（见 [syncHotspotStandby]）。不再自动回到等待。
         lastEndByUser = current.stopReason == StopReason.USER
         current.phoneAddress?.let { triggers.onSessionEnded(it, current.projected, stoppedByUser = lastEndByUser) }
-        if (current.resumeWiredAfter && !wirelessPrefs.wiredOnly && !wiredActive()) {
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        if (current.resumeWiredAfter && !explicitlyExited && !wirelessPrefs.wiredOnly && !wiredActive()) {
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
             AppLog.i(TAG, "无线连接结束，让有线回到等插线（之前为无线让出来的）")
             resumeWiredWaiting()
         }
@@ -1436,7 +1584,9 @@ class WirelessController(
         val current = attempt
         // 车机主动回连要等车机连上手机的蓝牙控制通道才开：手机不在旁边时不顶掉车机自己的 WiFi。
         // 用车机自带热点的连接不开本地热点：开本地热点会把车主开的热点挤掉。
-        val wanted = current != null && current.carHotspot == null &&
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        val wanted = current != null && !current.directGroup && current.carHotspot == null &&
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             (current.kind != Kind.RECONNECT || current.phoneSeen) &&
             !wirelessPrefs.wiredOnly && !wiredActive()
         if (wanted == hotspotStandby) return

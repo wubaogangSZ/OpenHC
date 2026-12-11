@@ -1,3 +1,4 @@
+// 20261211-02        2026-12-11          移植屏幕亮度调节
 package io.github.gcbond.openhc.settings
 
 import android.content.Context
@@ -9,6 +10,18 @@ import io.github.gcbond.openhc.connection.DisplayPlan
  */
 class AppSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+// Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+
+    /** 自动亮度下白天投屏提亮，沿用可用版偏好键。 */
+    var daylightBrightness: Boolean
+        get() = prefs.getBoolean("daylight_brightness", true)
+        set(value) = prefs.edit { putBoolean("daylight_brightness", value) }
+
+    /** 0 跟随自动策略，10 到 100 为车主选择的窗口亮度百分比。 */
+    var manualBrightness: Int
+        get() = prefs.getInt("manual_window_brightness", 0)
+        set(value) = prefs.edit { putInt("manual_window_brightness", value) }
+// Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
 
     /** 声明给手机的帧率；0 表示按屏幕刷新率。 */
     var fps: Int

@@ -1,8 +1,16 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.platform.wifi
 
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.content.Context
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.NetworkInfo
+import android.net.wifi.p2p.WifiP2pInfo
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -14,9 +22,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
 import io.github.gcbond.openhc.core.nearby.WifiChannels
-import io.github.gcbond.openhc.platform.compat.PlatformCompat
 import java.lang.reflect.InvocationTargetException
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 import java.lang.reflect.Method
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -43,9 +52,12 @@ class DirectGroup(
     val requestedMhz: Int?,
     /** [frequencyMhz] 是系统交回的真实值；false 时是指定的信道（安卓 6～9 读不回组的频率）。 */
     val frequencyReadBack: Boolean = true,
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    val manualFrequency: Boolean = false,
 ) {
     /** 频率从哪来，一句话（日志用）。 */
-    val frequencySource: String get() = if (frequencyReadBack) "系统交回的真实频率" else "指定的信道（这版系统读不回组的实际频率）"
+    val frequencySource: String get() = if (manualFrequency) "手动测试值，未经验证" else if (frequencyReadBack) "系统交回的真实频率" else "指定的信道（这版系统读不回组的实际频率）"
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
     override fun toString() =
         "DirectGroup($localIp，$frequencyMhz MHz（申请 ${requestedMhz ?: "由系统定"}，$frequencySource），网卡 $interfaceName，" +
@@ -90,6 +102,9 @@ interface DirectGroupEvents {
 class WifiDirectGroupOwner(
     context: Context,
     private val events: DirectGroupEvents,
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    private val testChannel: Int = 0,
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     private val log: (String) -> Unit,
 ) : LocalHotspotHandle {
     private val app: Context = context.applicationContext ?: context
@@ -99,7 +114,9 @@ class WifiDirectGroupOwner(
 
     // ---------------------------------------------------------------- 以下只在工作线程上访问
 
-    private enum class Stage { IDLE, CLEARING, CREATING, WAITING_GROUP, READY, ENDED }
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    private enum class Stage { IDLE, CLEARING, CREATING, WAITING_GROUP, RECOVERING, READY, ENDED }
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
     private var stage = Stage.IDLE
     private var stopped = false
@@ -117,7 +134,9 @@ class WifiDirectGroupOwner(
 
     /** 安卓 6～9：等系统回话的那次「指定信道」的序号；系统的直连没开时不回话，到点按没建成报。 */
     private var pinRequest = 0
-    private var cellular: ConnectivityManager.NetworkCallback? = null
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    private var releaseHeldNetwork: (() -> Unit)? = null
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     private val poll = Runnable { pollGroup() }
     private val watch = Runnable { watchGroup() }
 
@@ -126,6 +145,39 @@ class WifiDirectGroupOwner(
 
     /** 「读不到组信息、按网卡地址确认」已经记过一笔。 */
     private var hiddenInfoNoted = false
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    private var radioProbe: Pair<String, String>? = null
+    private var radioReading: Pair<Int, String>? = null
+    private var lastReadiness = ""
+    private var radioDeadline: Long? = null
+    private var notedSlowGroup = false
+    private var triedRecovery = false
+    private var releasedStation: WifiManager? = null
+    private var observing = false
+    private var lastBroadcast = "尚无系统广播"
+    private val observer = object : BroadcastReceiver() {
+        @Suppress("DEPRECATION")
+        /** 只记录 P2P 状态变化，供旧系统建组诊断。 */
+        override fun onReceive(context: Context, intent: Intent) {
+            if (stopped) return
+            val state = when (intent.action) {
+                WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> "P2P 服务=" + when (intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1)) {
+                    WifiP2pManager.WIFI_P2P_STATE_ENABLED -> "已启用"
+                    WifiP2pManager.WIFI_P2P_STATE_DISABLED -> "已禁用"
+                    else -> "未知"
+                }
+                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
+                    val network = intent.getParcelableExtra<NetworkInfo>(WifiP2pManager.EXTRA_NETWORK_INFO)
+                    val info = intent.getParcelableExtra<WifiP2pInfo>(WifiP2pManager.EXTRA_WIFI_P2P_INFO)
+                    "连接=${network?.detailedState}，组=${info?.groupFormed}，组主=${info?.isGroupOwner}"
+                }
+                else -> return
+            }
+            if (lastBroadcast != state) log("系统广播（$stage）：$state")
+            lastBroadcast = state
+        }
+    }
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
     override fun start() {
         handler.post { begin() }
@@ -138,6 +190,14 @@ class WifiDirectGroupOwner(
     private fun begin() {
         if (stopped || stage != Stage.IDLE) return
         val m = app.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager ?: return fail("这台车机没有 WiFi 直连服务")
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        try {
+            val filter = IntentFilter(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION).apply { addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION) }
+            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(observer, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
+            else app.registerReceiver(observer, filter, null, handler)
+            observing = true
+        } catch (e: RuntimeException) { log("无法订阅 P2P 系统事件：${e.javaClass.simpleName}") }
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         val ch = try {
             m.initialize(app, thread.looper) { if (!stopped) lose("系统的 WiFi 直连服务断开了") }
         } catch (e: RuntimeException) {
@@ -164,13 +224,18 @@ class WifiDirectGroupOwner(
         val station = stationFrequency()
         plan = if (legacy) DirectGroupRules.pinnedPlan(station, fiveGhzSupported()) else DirectGroupRules.plan(station)
         log(
-            "开始建直连组：车机 WiFi ${if (station > 0) "连在 $station MHz" else "没连"}，" +
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+            "开始建直连组：车机 WiFi ${if (station > 0) "连在 $station MHz" else "已开启，关联频率未知"}，" +
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
                 "依次试 ${plan.joinToString("、") { it?.let { mhz -> "$mhz" } ?: "由系统定" }}" +
                 if (legacy) "（安卓 6～9：先用系统内部接口指定信道再建组）" else "",
         )
         stage = Stage.CLEARING
         groupInfo { group ->
-            if (group == null) return@groupInfo attempt(0)
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+            if (stopped || stage != Stage.CLEARING) return@groupInfo
+            if (group == null) { log("建组前检查：未发现旧组"); return@groupInfo prepareStation() }
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             log("先拆掉残留的直连组（${if (group.isGroupOwner) "本机是组主" else "本机是组成员"}）")
             deadline = now() + CLEAR_WAIT_MS
             removeGroup { waitCleared() }
@@ -181,14 +246,43 @@ class WifiDirectGroupOwner(
         if (stopped || stage != Stage.CLEARING) return
         groupInfo { group ->
             when {
-                group == null -> attempt(0)
+                // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                stopped || stage != Stage.CLEARING -> return@groupInfo
+                group == null -> { log("已确认旧组消失，开始新建组"); prepareStation() }
                 now() < deadline -> handler.postDelayed({ waitCleared() }, POLL_MS)
                 else -> {
-                    log("残留的直连组 ${CLEAR_WAIT_MS / 1000} 秒内没拆掉，照样试建")
-                    attempt(0)
+                    fail("旧组在 ${CLEAR_WAIT_MS / 1000} 秒内仍存在，没有叠加新建组请求")
                 }
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    /** 老车机先解除普通 WiFi 关联，结束直连后恢复。 */
+    private fun prepareStation() {
+        val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        /** 当前普通 WiFi 是否完成关联。 */
+        fun associated() = runCatching { wifi?.connectionInfo?.supplicantState == android.net.wifi.SupplicantState.COMPLETED }.getOrDefault(false)
+        if (wifi == null || !DirectGroupRules.releaseStationBeforeGroup(Build.VERSION.SDK_INT, Build.MODEL, associated())) return attempt(0)
+        if (!runCatching { wifi.disconnect() }.getOrDefault(false)) {
+            log("系统拒绝暂离普通 WiFi，继续按原方式建组")
+            return attempt(0)
+        }
+        releasedStation = wifi
+        log("暂离普通 WiFi，保留无线模块，等待直连建组")
+        val until = now() + 3000L
+        /** 等待普通 WiFi 解除关联后开始建组。 */
+        fun check() {
+            if (stopped || stage != Stage.CLEARING) return
+            val linked = associated()
+            if (linked && now() < until) handler.postDelayed(::check, POLL_MS)
+            else {
+                log(if (linked) "普通 WiFi 仍关联，按原方式建组" else "普通 WiFi 已解除关联，开始建组")
+                attempt(0)
+            }
+        }
+        check()
+                // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     }
 
     private fun attempt(i: Int) {
@@ -273,7 +367,16 @@ class WifiDirectGroupOwner(
                 }
             },
         )
-        if (problem != null) return fail("这台车机的系统不能指定直连信道（$problem），用不了直连，请改回「车机开热点」")
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if (problem != null && Build.VERSION.SDK_INT < 21) {
+            log("系统不能指定直连信道，改用系统默认信道；建组后核对实际频率")
+            requested = null
+            index = plan.lastIndex
+            createLegacy(m, ch)
+            return
+        }
+        if (problem != null) return fail("系统不能指定直连信道（$problem）")
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         // 设置已经发给系统：不论结果如何，收尾时都设回不限制。系统里直连没开时，这个设置不回话（成功失败都不回）。
         pinned = true
         handler.postDelayed({
@@ -313,14 +416,61 @@ class WifiDirectGroupOwner(
         if (stopped || stage != Stage.CREATING) return
         log("按 ${label(requested)} 申请建组：系统收下了，等组建好")
         stage = Stage.WAITING_GROUP
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        radioProbe = null
+        radioReading = null
+        lastReadiness = ""
+        radioDeadline = null
+        notedSlowGroup = false
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         deadline = now() + GROUP_WAIT_MS
         pollGroup()
     }
 
     private fun onCreateRejected(reason: Int) {
         if (stopped || stage != Stage.CREATING) return
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if (reason == WifiP2pManager.BUSY && index == plan.lastIndex && recoverNegotiation("系统忙")) return
         log("按 ${label(requested)} 建组被系统拒绝（${reasonText(reason)}），换下一个")
         next()
+    }
+
+    /** 清除未完成协商和残组，最多重建一次。 */
+    private fun recoverNegotiation(cause: String): Boolean {
+        if (triedRecovery || Build.VERSION.SDK_INT != 17 || !Build.MODEL.equals("AC822X", true)) return false
+        val m = manager ?: return false
+        val ch = channel ?: return false
+        triedRecovery = true
+        stage = Stage.RECOVERING
+        /** 确认这次残组恢复尚未停止。 */
+        fun active() = !stopped && stage == Stage.RECOVERING
+        val timeout = Runnable { if (active()) fail("$cause；直连清理未在限定时间内完成") }
+        handler.postDelayed(timeout, 4000L)
+        /** 确认旧组已经释放，再重建一次。 */
+        fun checkCleared() {
+            if (!active()) return
+            groupInfo { group ->
+                if (!active()) return@groupInfo
+                if (group == null) {
+                    handler.removeCallbacks(timeout)
+                    log("直连清理后未发现旧组，原会话重新建组一次")
+                    attempt(0)
+                } else handler.postDelayed(::checkCleared, POLL_MS)
+            }
+        }
+        log("$cause，开始一次有时限的直连清理，不重启无线模块")
+        groupInfo { group ->
+            if (!active()) return@groupInfo
+            val cb = object : WifiP2pManager.ActionListener {
+                override fun onSuccess() { if (active()) handler.postDelayed(::checkCleared, 500L) }
+                override fun onFailure(reason: Int) { if (active()) fail("$cause；直连清理被拒绝（${reasonText(reason)}）") }
+            }
+            try {
+                if (group == null) m.cancelConnect(ch, cb) else m.removeGroup(ch, cb)
+            } catch (e: RuntimeException) { if (active()) fail("$cause；直连清理异常：${describe(e)}") }
+        }
+        return true
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     }
 
     private fun next() {
@@ -334,19 +484,55 @@ class WifiDirectGroupOwner(
             if (stopped || stage != Stage.WAITING_GROUP) return@groupInfo
             val iface = group?.`interface`?.takeIf { it.isNotEmpty() }
             val ip = iface?.let(::ipv4Of)
-            val frequency = if (legacy) requested ?: 0 else group?.let(::groupFrequency) ?: 0
-            if (group != null && group.isGroupOwner && iface != null && ip != null && frequency > 0) {
-                return@groupInfo ready(group, iface, ip, frequency)
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+            var frequency = if (legacy) requested ?: group?.let(::legacyGroupFrequency) ?: 0 else group?.let(::groupFrequency) ?: 0
+            if (frequency == 0 && legacy && group?.isGroupOwner == true && iface != null) {
+                val key = iface to group.networkName.orEmpty()
+                if (radioProbe != key) {
+                    radioProbe = key
+                    radioReading = null
+                    val attemptDeadline = deadline
+                    kotlin.concurrent.thread(isDaemon = true, name = "OpenHC-GroupRadio") {
+                        val result = LegacyGroupRadio.read(key.first, key.second)
+                        handler.post {
+                            if (!stopped && stage == Stage.WAITING_GROUP && deadline == attemptDeadline && radioProbe == key) {
+                                radioReading = result
+                                if (result != null) log("直连频率：${result.first} MHz（${result.second}，网卡 $iface）")
+                            }
+                        }
+                    }
+                }
+                frequency = radioReading?.first ?: 0
             }
-            if (now() < deadline) {
+            val readiness = "组=${group != null}，组主=${group?.isGroupOwner == true}，网卡=${iface ?: "未知"}，IPv4=${ip ?: "未知"}，频率=${frequency.takeIf { it > 0 }?.let { "$it MHz" } ?: "未知"}"
+            if (readiness != lastReadiness) { log("直连就绪检查：$readiness"); lastReadiness = readiness }
+            val hasGroupAddress = group != null && group.isGroupOwner && iface != null && ip != null
+            if (!hasGroupAddress) radioDeadline = null
+            if (group != null && group.isGroupOwner && iface != null && ip != null) {
+                if (frequency > 0) return@groupInfo ready(group, iface, ip, frequency)
+                val until = radioDeadline ?: (now() + DirectGroupRules.RADIO_WAIT_MS).also { radioDeadline = it }
+                val manual = DirectGroupRules.manualFallbackMhz(testChannel, frequency, now() >= until)
+                if (manual != null) {
+                    log("无法读取实际频率，向手机上报手动信道 $testChannel（$manual MHz，未经验证）；不改变组的工作信道")
+                    return@groupInfo ready(group, iface, ip, manual, manualFrequency = true)
+                }
+            }
+            if (!hasGroupAddress && !notedSlowGroup && now() >= deadline - GROUP_WAIT_MS + 5_000L) {
+                notedSlowGroup = true
+                log("建组已等 5 秒，继续等待系统返回组主、网卡和地址（上限 ${GROUP_WAIT_MS / 1000} 秒）")
+            }
+            if (now() < (radioDeadline ?: deadline)) {
                 handler.postDelayed(poll, POLL_MS)
                 return@groupInfo
             }
             log(
-                "按 ${label(requested)} 申请后 ${GROUP_WAIT_MS / 1000} 秒内组没建好" +
-                    "（组${if (group == null) "没出现" else "缺网卡、地址或频率"}），拆掉换下一个",
+                (if (hasGroupAddress) "直连组已有地址，读取频率超时" else "按 ${label(requested)} 建组等待超时") +
+                    "（$readiness），收尾或尝试下一信道",
             )
             stage = Stage.CREATING
+            if (group == null && index == plan.lastIndex && recoverNegotiation("直连建组超时")) return@groupInfo
+            if (index == plan.lastIndex) return@groupInfo fail("直连参数未就绪：$readiness；最近系统事件：$lastBroadcast")
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             removeGroup { next() }
         }
     }
@@ -354,7 +540,18 @@ class WifiDirectGroupOwner(
     @TargetApi(Build.VERSION_CODES.Q)
     private fun groupFrequency(group: WifiP2pGroup): Int = group.frequency
 
-    private fun ready(group: WifiP2pGroup, iface: String, ip: String, frequency: Int) {
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    /** 按旧系统接口、扫描结果和网卡状态回读频率。 */
+    private fun legacyGroupFrequency(group: WifiP2pGroup): Int {
+        val reported = runCatching { group.javaClass.getMethod("getFrequency").invoke(group) as Int }.getOrDefault(0)
+        if (LocalHotspotRules.isWifiChannelFrequency(reported)) return reported
+        val macs = listOfNotNull(MacText.of(hardwareAddress(group.`interface` ?: return 0)), MacText.normalize(group.owner?.deviceAddress))
+        val wifi = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return 0
+        return runCatching { wifi.scanResults.firstOrNull { it.SSID == group.networkName && macs.any { mac -> mac.equals(it.BSSID, true) } }?.frequency }.getOrNull()?.takeIf(LocalHotspotRules::isWifiChannelFrequency) ?: 0
+    }
+
+    private fun ready(group: WifiP2pGroup, iface: String, ip: String, frequency: Int, manualFrequency: Boolean = false) {
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         val passphrase = group.passphrase?.takeIf { it.isNotEmpty() } ?: pass
         val networkName = group.networkName?.takeIf { it.isNotEmpty() } ?: name
         if (passphrase.isEmpty() || networkName.isEmpty()) return fail("读不到直连组的组名或口令，手机加不进来")
@@ -373,8 +570,10 @@ class WifiDirectGroupOwner(
         InterfaceAddresses.crossCheck(MacText.of(interfaceMac), linkLocal)?.let(log)
         if (source == DirectMacSource.PLACEHOLDER) log("读不到直连网卡的真实 MAC，连接串里的组主 MAC 用占位值（手机认不出组，不会加入）")
         stage = Stage.READY
-        holdCellular()
-        val group = DirectGroup(ip, networkName, mac, passphrase, frequency, iface, source, requested, frequencyReadBack = !legacy)
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if (Build.VERSION.SDK_INT >= 21) holdCellular()
+        val group = DirectGroup(ip, networkName, mac, passphrase, frequency, iface, source, requested, frequencyReadBack = !manualFrequency && (!legacy || requested == null), manualFrequency = manualFrequency)
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         built = group
         log("直连组建好了：$group" + if (requested != null && requested != frequency) "；实际频率和申请的不一样" else "")
         if (!stopped) events.onReady(group)
@@ -406,13 +605,17 @@ class WifiDirectGroupOwner(
     private fun end() {
         if (stopped) return
         stopped = true
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if (observing) { app.unregisterReceiver(observer); observing = false }
         stage = Stage.ENDED
         handler.removeCallbacksAndMessages(null)
-        releaseCellular()
+        releaseHeldNetwork?.invoke()
+        releaseHeldNetwork = null
         val m = manager
         val ch = channel
         if (m == null || ch == null) {
-            PlatformCompat.quitThread(thread)
+            thread.quit()
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             return
         }
         log("拆掉直连组")
@@ -421,6 +624,14 @@ class WifiDirectGroupOwner(
         val finish = Runnable {
             if (finished) return@Runnable
             finished = true
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+            releasedStation?.let { wifi ->
+                @Suppress("DEPRECATION")
+                val accepted = runCatching { wifi.isWifiEnabled && wifi.reconnect() }.getOrDefault(false)
+                log("结束直连，恢复普通 WiFi 的请求已接受=$accepted")
+                releasedStation = null
+            }
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 try {
                     ch.close()
@@ -428,7 +639,9 @@ class WifiDirectGroupOwner(
                     // 关不掉也无妨：进程退出时系统会清掉。
                 }
             }
-            PlatformCompat.quitThread(thread)
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+            thread.quit()
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         }
         // 拆完组再把指定过的信道设回不限制（没指定过就直接收尾）。
         var removed = false
@@ -443,10 +656,14 @@ class WifiDirectGroupOwner(
                 ch,
                 object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
+                        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                        log("收尾：系统接受拆组请求")
                         handler.post(afterRemove)
                     }
 
                     override fun onFailure(reason: Int) {
+                        log("收尾：拆组请求失败（${reasonText(reason)}）")
+                        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
                         handler.post(afterRemove)
                     }
                 },
@@ -519,12 +736,15 @@ class WifiDirectGroupOwner(
             m.removeGroup(
                 ch,
                 object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() = then()
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                    override fun onSuccess() { log("系统接受移除组请求"); then() }
 
-                    override fun onFailure(reason: Int) = then()
+                    override fun onFailure(reason: Int) { log("移除组请求失败（${reasonText(reason)}）"); then() }
                 },
             )
         } catch (e: RuntimeException) {
+            log("移除组调用失败：${e.javaClass.simpleName}")
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             then()
         }
     }
@@ -533,11 +753,10 @@ class WifiDirectGroupOwner(
      * 按住车机的蜂窝网络请求，直到组拆掉。没有蜂窝网络的车机上请求一直等着，不影响什么。
      * 要「改网络状态」权限（普通权限，清单里声明即可）。
      */
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
     private fun holdCellular() {
-        // NetworkRequest / NetworkCallback 是安卓 5.0（API 21）才有的：安卓 4.x 车机上没有「4G 退后台」这套，
-        // 直接跳过。
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         val callback = object : ConnectivityManager.NetworkCallback() {}
         try {
             cm.requestNetwork(
@@ -547,7 +766,9 @@ class WifiDirectGroupOwner(
                     .build(),
                 callback,
             )
-            cellular = callback
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+            releaseHeldNetwork = { runCatching { cm.unregisterNetworkCallback(callback) }; Unit }
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             log("按住车机的蜂窝网络（免得 4G 退到后台后系统清掉直连上的连接）")
         } catch (e: SecurityException) {
             log("按不住车机的蜂窝网络（${describe(e)}）：有自带 4G 的车机上，直连可能在手机关热点约 30 秒后断开")
@@ -556,24 +777,10 @@ class WifiDirectGroupOwner(
         }
     }
 
-    private fun releaseCellular() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
-        val callback = cellular ?: return
-        cellular = null
-        try {
-            (app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.unregisterNetworkCallback(callback)
-        } catch (e: RuntimeException) {
-            // 放不掉也无妨：进程退出时系统会清掉。
-        }
-    }
-
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
     private fun fiveGhzSupported(): Boolean = try {
-        // is5GHzBandSupported 是 API 21 才有；安卓 4.1～4.4 上不知道就报 false（只影响试哪些频率）。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            (app.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.is5GHzBandSupported == true
-        } else {
-            false
-        }
+        Build.VERSION.SDK_INT >= 21 && (app.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.is5GHzBandSupported == true
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     } catch (e: RuntimeException) {
         false
     }
@@ -588,12 +795,9 @@ class WifiDirectGroupOwner(
     @Suppress("DEPRECATION")
     private fun stationFrequency(): Int = try {
         val info = (app.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.connectionInfo
-        // getFrequency 是 API 21 才有；安卓 4.1～4.4 上读不到，返回 0（由系统自己挑信道）。
-        if (info == null || info.ipAddress == 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            0
-        } else {
-            info.frequency.coerceAtLeast(0)
-        }
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        if (info == null || info.ipAddress == 0 || Build.VERSION.SDK_INT < 21) 0 else info.frequency.coerceAtLeast(0)
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     } catch (e: RuntimeException) {
         0
     }
@@ -641,7 +845,9 @@ class WifiDirectGroupOwner(
         const val CLEAR_WAIT_MS = 3_000L
 
         /** 申请建组后等组建好（有网卡、地址、频率）的上限。 */
-        const val GROUP_WAIT_MS = 5_000L
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        const val GROUP_WAIT_MS = DirectGroupRules.FORMATION_WAIT_MS
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
         const val POLL_MS = 200L
 

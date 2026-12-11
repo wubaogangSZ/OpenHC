@@ -1,3 +1,5 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
+// 20261211-02        2026-12-11          移植屏幕亮度调节
 package io.github.gcbond.openhc.ui
 
 import android.app.Activity
@@ -378,6 +380,17 @@ internal class SettingsView(context: Context) : ScrollView(context) {
             rebuild()
         }
 
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+        rows += switchRow(
+            context = context, title = context.getString(R.string.settings_daylight_brightness),
+            description = context.getString(R.string.settings_daylight_brightness_hint),
+            checked = settings.daylightBrightness,
+        ) {
+            settings.daylightBrightness = it
+            rebuild()
+        }
+
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
         // 全屏显示。
         rows += switchRow(
             context = context,
@@ -572,11 +585,14 @@ internal class SettingsView(context: Context) : ScrollView(context) {
     }
 
     /**
-     * 无线方式（和 main 的三选卡片一致）：车机开热点 / 5 GHz 直连 / 车机自带热点。三项互斥，选中的那一项
+     // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+     * 无线方式：车机开热点 / WiFi 直连 / 车机自带热点 / 共享局域网。四项互斥，选中的那一项
      * 下面展开它自己的设置。下次无线连接生效。
      */
     private fun wirelessModeRow(wirelessPrefs: WirelessPreferences, rebuild: () -> Unit): View {
         val selected = when {
+            wirelessPrefs.sharedLan -> 3
+     // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             wirelessPrefs.carHotspot -> 2
             wirelessPrefs.wifiDirect -> 1
             else -> 0
@@ -596,6 +612,9 @@ internal class SettingsView(context: Context) : ScrollView(context) {
                 context.getString(R.string.settings_wireless_mode_car_text),
                 tag = context.getString(R.string.settings_tag_experimental),
             ),
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+            CardOption("共享局域网", "车机和手机连接同一个 WiFi，填写网络密码和手机 IPv4"),
+            // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         )
         return cardChoiceRow(
             context = context,
@@ -605,17 +624,35 @@ internal class SettingsView(context: Context) : ScrollView(context) {
             description = context.getString(R.string.settings_wireless_mode_hint),
             detail = { index ->
                 when (index) {
-                    1 -> detailNote(context, context.getString(R.string.settings_wireless_mode_direct_note))
-                    2 -> carHotspotFields(wirelessPrefs, rebuild)
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                    1 -> directFields(wirelessPrefs, rebuild)
+                    2, 3 -> carHotspotFields(wirelessPrefs, rebuild)
                     else -> null
                 }
             },
         ) { index ->
-            // 三项互斥：选一个就把另外两个关掉。
+            // 四项互斥，下次连接使用所选方式。
             wirelessPrefs.wifiDirect = index == 1
             wirelessPrefs.carHotspot = index == 2
+            wirelessPrefs.sharedLan = index == 3
             rebuild()
         }
+    }
+
+    /** 旧系统读不到频率时，允许车主选择实验上报信道。 */
+    private fun directFields(prefs: WirelessPreferences, rebuild: () -> Unit): View = context.column().apply {
+        addView(detailNote(context, context.getString(R.string.settings_wireless_mode_direct_note)))
+        val labels = arrayOf("关闭手动信道") + (1..13).map { "信道 $it（" + (2407 + it * 5) + " MHz，未经验证）" }
+        addView(actionButton(context, "频率读不到时：" + labels[prefs.directTestChannel]) {
+            android.app.AlertDialog.Builder(context)
+                .setTitle("只上报信道，不改变实际工作频率")
+                .setSingleChoiceItems(labels, prefs.directTestChannel) { dialog, which ->
+                    prefs.directTestChannel = which
+                    dialog.dismiss()
+                    rebuild()
+                }.setNegativeButton(android.R.string.cancel, null).show()
+        })
+                    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     }
 
     /**
@@ -624,7 +661,10 @@ internal class SettingsView(context: Context) : ScrollView(context) {
      */
     private fun carHotspotFields(wirelessPrefs: WirelessPreferences, rebuild: () -> Unit): View {
         val inner = context.column()
-        inner.addView(detailNote(context, context.getString(R.string.settings_wireless_mode_car_note)))
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        val lan = wirelessPrefs.sharedLan
+        inner.addView(detailNote(context, if (lan) "车机和手机先连同一个 WiFi，再填写密码与手机 IPv4。" else context.getString(R.string.settings_wireless_mode_car_note)))
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
         val nameInput = EditText(context).apply {
             hint = context.getString(R.string.settings_car_hotspot_name)
@@ -652,6 +692,18 @@ internal class SettingsView(context: Context) : ScrollView(context) {
             topMargin = context.dp(6f)
         })
 
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        val phoneIp = EditText(context).apply {
+            hint = "手机 IPv4（手机 WiFi 详情）"
+            setText(wirelessPrefs.lanPhoneIp)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setTextColor(Palette.Text)
+            setHintTextColor(Palette.Muted)
+        }
+        if (lan) inner.addView(phoneIp)
+
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         val saveRow = context.row()
         saveRow.addView(actionButton(context, context.getString(R.string.settings_car_hotspot_save)) {
             val name = nameInput.text.toString().trim()
@@ -661,6 +713,9 @@ internal class SettingsView(context: Context) : ScrollView(context) {
             } else {
                 wirelessPrefs.carHotspotName = name
                 wirelessPrefs.carHotspotPassword = password
+                // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                if (lan) wirelessPrefs.lanPhoneIp = phoneIp.text.toString().trim()
+                // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
                 Toast.makeText(context, R.string.settings_car_hotspot_saved, Toast.LENGTH_SHORT).show()
                 rebuild()
             }
@@ -673,10 +728,14 @@ internal class SettingsView(context: Context) : ScrollView(context) {
         inner.addView(
             switchRow(
                 context,
-                context.getString(R.string.settings_car_hotspot_5g),
+                // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+                if (lan) "频率读不到时按 5 GHz 上报" else context.getString(R.string.settings_car_hotspot_5g),
                 null,
-                wirelessPrefs.carHotspotFiveGhz,
-            ) { value -> wirelessPrefs.carHotspotFiveGhz = value },
+                if (lan) wirelessPrefs.lanFallbackFiveGhz else wirelessPrefs.carHotspotFiveGhz,
+            ) { value ->
+                if (lan) wirelessPrefs.lanFallbackFiveGhz = value else wirelessPrefs.carHotspotFiveGhz = value
+            },
+                // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = context.dp(6f)
             },

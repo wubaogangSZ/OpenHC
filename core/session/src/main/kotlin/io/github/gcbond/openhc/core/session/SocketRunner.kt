@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.core.session
 
 import java.io.Closeable
@@ -585,6 +586,18 @@ class SocketRunner(
 
         fun describe(e: Throwable): String = e.javaClass.simpleName + (e.message?.let { "：$it" } ?: "")
 
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        /** API 17 的 Socket.close() 可用，但 Socket 尚未实现 Closeable。 */
+        fun closeQuietly(socket: Socket) {
+            try { socket.close() } catch (_: IOException) { /* 收尾忽略关闭失败。 */ }
+        }
+
+        /** API 17 的服务端 Socket 单独关闭。 */
+        fun closeQuietly(socket: ServerSocket) {
+            try { socket.close() } catch (_: IOException) { /* 收尾忽略关闭失败。 */ }
+        }
+
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         fun closeQuietly(closeable: Closeable) {
             try {
                 closeable.close()

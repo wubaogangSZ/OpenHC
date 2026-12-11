@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.wireless
 
 import kotlin.test.Test
@@ -38,4 +39,12 @@ class WirelessNetworkPlanTest {
         // 旧接口没有回调，要轮询状态，等它起来比新接口慢；时限要和会话里给的一致。
         assertEquals(15_000L, WirelessNetworkPlan.timeouts().networkStartMillis)
     }
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+
+    /** 两轮 20 秒等地址及各 5 秒读频后，仍保留清理时间。 */
+    @Test fun legacyDirectTimeoutAllowsOneFullRecovery() {
+        assertEquals(65_000L, WirelessNetworkPlan.timeouts(legacyDirectGroup = true).networkStartMillis)
+        assertEquals(15_000L, WirelessNetworkPlan.timeouts(legacyDirectGroup = false).networkStartMillis)
+    }
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 }

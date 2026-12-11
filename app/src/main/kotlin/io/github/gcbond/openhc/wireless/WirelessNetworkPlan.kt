@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.wireless
 
 import io.github.gcbond.openhc.core.session.WirelessTimeouts
@@ -40,6 +41,9 @@ object WirelessNetworkPlan {
      */
     fun usesLegacyHotspot(sdkInt: Int): Boolean = sdkInt in LEGACY_HOTSPOT_MIN_SDK until HOTSPOT_MIN_SDK
 
-    /** 各步时限：开热点的时限放宽到 [HOTSPOT_NETWORK_START_MILLIS]，其余用会话的默认值。 */
-    fun timeouts(): WirelessTimeouts = WirelessTimeouts(networkStartMillis = HOTSPOT_NETWORK_START_MILLIS)
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    /** AC822X 直连给两轮建组及读频、残组清理留足时间；热点沿用原时限。 */
+    fun timeouts(legacyDirectGroup: Boolean = false): WirelessTimeouts =
+        WirelessTimeouts(networkStartMillis = if (legacyDirectGroup) 65_000L else HOTSPOT_NETWORK_START_MILLIS)
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 }

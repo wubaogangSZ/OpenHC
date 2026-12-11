@@ -1,3 +1,7 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
+// 20261211-02        2026-12-11          移植屏幕亮度调节
+// 20261211-03        2026-12-11          新增退出按钮
+// 20261211-04        2026-12-11          新增重置蓝牙按钮
 package io.github.gcbond.openhc.ui
 
 import android.content.Context
@@ -70,7 +74,13 @@ private const val QR_EXTRA_QUIET = 0.04f
  * android4-support 分支：main 的 Compose 版本照搬成普通 View 树，每次状态变化重画整页。
  * 本分支没有 WiFi Direct（5 GHz 直连）的后端，扫码卡片右上角不放「热点 / 直连」切换。
  */
-internal class HomeView(context: Context) : ScrollView(context) {
+// Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+internal class HomeView(
+    context: Context,
+    private val appSettings: io.github.gcbond.openhc.settings.AppSettings,
+    private val brightnessChanged: () -> Unit,
+) : ScrollView(context) {
+// Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
 
     private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
@@ -88,13 +98,21 @@ internal class HomeView(context: Context) : ScrollView(context) {
         wirelessActions: WirelessActions,
         onShowProjection: () -> Unit,
         onOpenSettings: () -> Unit,
+        // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+        onExit: () -> Unit = {},
+        onResetBluetooth: () -> Unit = {},
+        // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
+        // Add 2026-12-11 20261211-03 新增退出按钮 End
         onToggleTheme: (Boolean) -> Unit = {},
     ) {
         val prefs = WirelessPreferences(context)
         val identityLoaded = identity is IdentityLoader.Result.Loaded
         // 设置是在设置页里改的，回到首页时重新读，拿到的都是新值。
         val wiredOnly = prefs.wiredOnly
-        val carHotspot = prefs.carHotspot
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        val carHotspot = prefs.carHotspot || prefs.sharedLan
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         val wifiDirect = prefs.usesWifiDirect
         val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
         val heightDp = resources.displayMetrics.heightPixels / resources.displayMetrics.density
@@ -122,6 +140,12 @@ internal class HomeView(context: Context) : ScrollView(context) {
                     topBarButton(context, context.getString(R.string.action_settings), glyph = Glyphs.Gear, onClick = onOpenSettings),
                 ),
                 end = listOf(
+                    // Add 2026-12-11 20261211-03 新增退出按钮 Begin
+                    // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 Begin
+                    topBarButton(context, context.getString(R.string.action_exit_app), onClick = onExit),
+                    topBarButton(context, context.getString(R.string.action_reset_bluetooth), onClick = onResetBluetooth),
+                    // Add 2026-12-11 20261211-04 新增重置蓝牙按钮 End
+                    // Add 2026-12-11 20261211-03 新增退出按钮 End
                     appMark(context),
                     pageTitle(context, context.getString(R.string.app_name)),
                 ),
@@ -131,6 +155,9 @@ internal class HomeView(context: Context) : ScrollView(context) {
                 topMargin = context.dp(if (compact) 10f else 18f)
             },
         )
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+        root.addView(brightnessRow())
+        // Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
         identityNotice(identity)?.let { root.addView(it) }
         homeBanners(wiredState, wireless, wiredOnly, wirelessActions)?.let {
             root.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -152,6 +179,9 @@ internal class HomeView(context: Context) : ScrollView(context) {
                 bottomMargin = context.dp(if (compact) 8f else 12f)
             },
         )
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         root.addView(
             footer(prefs),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -520,7 +550,11 @@ internal class HomeView(context: Context) : ScrollView(context) {
         val sidePx = context.dp(if (widthPx / resources.displayMetrics.density >= Dimens.WIDE_PAGE_MIN) Dimens.PageSide else Dimens.PageSideNarrow)
         val cardPad = context.dp((if (compactPage) Dimens.CardPaddingCompact else Dimens.CardPadding).toFloat())
         val available = (widthPx - sidePx * 2 - cardPad * 2).coerceAtLeast(context.dp(QrPinLayout.MIN_QR))
-        val qrPx = minOf(available, context.dp(QrPinLayout.MAX_QR)).coerceAtLeast(context.dp(QrPinLayout.FLOOR_QR))
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        // 矮横屏给连接码和操作按钮留出空间，保留实车版 168dp 的二维码尺寸。
+        val maxQr = if (compactPage && widthPx > resources.displayMetrics.heightPixels) 168f else QrPinLayout.MAX_QR
+        val qrPx = minOf(available, context.dp(maxQr)).coerceAtLeast(context.dp(QrPinLayout.FLOOR_QR))
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         qrHolder.addView(ImageView(context).apply {
             setImageBitmap(QrCodes.bitmap(qr, qrPx))
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -753,6 +787,49 @@ internal class HomeView(context: Context) : ScrollView(context) {
         }
     }
 
+    // Add 2026-12-11 20261211-02 移植屏幕亮度调节 Begin
+    /** 首页可即时调整亮度，也可切回随系统及白天投屏策略。 */
+    private fun brightnessRow(): View = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        val manual = appSettings.manualBrightness
+        val system = android.provider.Settings.System.getInt(context.contentResolver,
+            android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) * 100 / 255
+        val label = rowDescription(context, if (manual == 0) context.getString(R.string.brightness_auto_label) else context.getString(R.string.brightness_percent, manual))
+        val slider = android.widget.SeekBar(context).apply {
+            max = 90
+            contentDescription = context.getString(R.string.brightness_slider)
+            progress = (if (manual == 0) system else manual).coerceIn(10, 100) - 10
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                /** 仅响应用户调整，自动模式也会同步滑块显示。 */
+                override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    appSettings.manualBrightness = value + 10
+                    label.text = context.getString(R.string.brightness_percent, value + 10)
+                    brightnessChanged()
+                }
+
+                /** 拖动期间让滑块接收触摸。 */
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar) {
+                    bar.parent.requestDisallowInterceptTouchEvent(true)
+                }
+
+                /** 拖动结束后恢复整页滚动。 */
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar) {
+                    bar.parent.requestDisallowInterceptTouchEvent(false)
+                }
+            })
+        }
+        addView(label, LinearLayout.LayoutParams(context.dp(96f), -2))
+        addView(slider, LinearLayout.LayoutParams(0, context.dp(46f), 1f))
+        addView(actionButton(context, context.getString(R.string.brightness_auto_action)) {
+            appSettings.manualBrightness = 0
+            label.text = context.getString(R.string.brightness_auto_label)
+            slider.progress = system.coerceIn(10, 100) - 10
+            brightnessChanged()
+        })
+    }
+
+    // Add 2026-12-11 20261211-02 移植屏幕亮度调节 End
     /** 页脚：左边当前模式，右边版本。 */
     private fun footer(prefs: WirelessPreferences): View {
         val row = context.row().apply {

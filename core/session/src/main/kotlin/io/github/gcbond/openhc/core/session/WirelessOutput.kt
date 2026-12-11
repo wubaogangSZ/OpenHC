@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.core.session
 
 import io.github.gcbond.openhc.core.auth.AuthFailure
@@ -121,6 +122,10 @@ class WifiNetwork(
     val frequencyMhz: Int,
     /** 热点还是直连组，决定连接串的格式。 */
     val mode: WifiMode = WifiMode.HOTSPOT,
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    /** 共享局域网的手机地址；热点和直连沿用原地址计算。 */
+    val existingPhoneIp: String? = null,
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 ) {
     override fun toString() = "WifiNetwork(${if (mode == WifiMode.DIRECT) "直连组" else "热点"} $localIp, $frequencyMhz MHz，网络名与密码不显示)"
 }

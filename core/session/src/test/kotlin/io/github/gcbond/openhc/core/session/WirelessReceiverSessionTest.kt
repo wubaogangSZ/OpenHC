@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.core.session
 
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
@@ -97,6 +98,10 @@ class WirelessReceiverSessionTest {
         }
 
         fun start() = record(session.start(now))
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+        /** 在扫码监听期间模拟经典蓝牙晚到。 */
+        fun lateDial() = record(session.dialWhileListening(WirelessSynthetic.PHONE_BLUETOOTH, "Phone", now))
+        // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
         fun btListening(channel: WirelessChannel, port: Int) = record(session.onListening(rfcomm.getValue(channel).id, port, now))
         fun btAccepted(channel: WirelessChannel) =
             record(session.onAccepted(rfcomm.getValue(channel).acceptId, WirelessSynthetic.PHONE_BLUETOOTH, now))
@@ -1207,6 +1212,38 @@ class WirelessReceiverSessionTest {
         )
     }
 
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+    /** 共享局域网必须下发实际手机地址，不能套用热点地址计算。 */
+    @Test
+    fun sharedLanAdvertisesExistingPhoneAndReceiverAddresses() {
+        val d = Driver()
+        d.toAuthenticated()
+        d.networkReady(WifiNetwork("192.168.8.37", "Test-LAN", "0a:1b:2c:3d:4e:5f", "test-key-123", 2437, existingPhoneIp = "192.168.8.91"))
+        d.btData(WirelessChannel.BLUETOOTH_CONTROL, "nego")
+        d.btData(WirelessChannel.BLUETOOTH_CONTROL, "confirm")
+        d.listening(SessionChannel.CONTROL, 40100)
+        d.btData(WirelessChannel.BLUETOOTH_CONTROL, "mac")
+        val info = d.layers.bluetooth.lastInfo!!
+        assertEquals("192.168.8.91", info.phoneIp)
+        assertEquals("192.168.8.37", info.carIp)
+        assertEquals(40100, info.port)
+    }
+
+
+    /** 晚到拨号不能关闭扫码监听，也不能打断已经接入的手机。 */
+    @Test
+    fun lateDialLeavesScanAvailableAndDoesNotInterruptAcceptedPhone() {
+        val d = Driver()
+        d.start()
+        d.btListening(WirelessChannel.BLUETOOTH_CONTROL, 17)
+        assertEquals(listOf("rfcomm-connect BLUETOOTH_CONTROL $controlUuid 按 SDP"), d.lateDial())
+        assertTrue(d.lateDial().isEmpty())
+        d.btConnectError(WirelessChannel.BLUETOOTH_CONTROL)
+        assertTrue(d.btAccepted(WirelessChannel.BLUETOOTH_CONTROL).any { it.contains("PhoneBluetoothConnected") })
+        assertTrue(d.lateDial().isEmpty())
+    }
+
+    // Add 2026-12-11 20261211-01 移植可用分支无线连接 End
     @Test
     fun dialAndScanStartTogether() {
         val d = Driver()

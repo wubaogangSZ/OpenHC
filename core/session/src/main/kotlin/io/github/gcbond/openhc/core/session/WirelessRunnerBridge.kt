@@ -1,3 +1,4 @@
+// 20261211-01        2026-12-11          移植可用分支无线连接
 package io.github.gcbond.openhc.core.session
 
 import io.github.gcbond.openhc.core.dmsdp.audio.CarAudioFocus
@@ -53,6 +54,13 @@ class WirelessRunnerBridge(
     override val isEnded: Boolean get() = session.isEnded && backlog.isEmpty() && !drainScheduled
 
     override fun start(nowMillis: Long) = route(begin(nowMillis))
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 Begin
+
+    /** 扫码监听仍在等待时，补拨一次晚到的手机蓝牙。 */
+    fun dialWhileListening(address: String, name: String, now: Long) =
+        route(session.dialWhileListening(address, name, now))
+
+// Add 2026-12-11 20261211-01 移植可用分支无线连接 End
 
     override fun onListening(id: Int, port: Int, nowMillis: Long) = route(session.onListening(id, port, nowMillis))
 
